@@ -162,6 +162,7 @@ hill_entries(hill_id, bot_version_id, score, rating, wins, ties, losses, age, en
 tournaments(id, slug, name, kind, status, config_json, bracket_json, owner_id, starts_at, created_at, entry, entry_closes_at, champion_id, finished_at)  -- kind: roundrobin|bracket|melee; entry: invite|open; owner_id null = a championship (the weekly cron's); finished championships = the championships feed
 tournament_entries(tournament_id, bot_version_id, seed, user_id, entered_at)  -- seed: the Runner's entrant order from its start; user_id: an open entry's user, one entry a user
 matches(id, tournament_id, hill_id, a_version_id, b_version_id, participants_json, rounds, seed, result_json, replay_key, finished_at, match_key)  -- match_key: tourney matchHash
+match_stats(match_id, day, deaths, survivals, cycles, fastest_kill, fastest_winner, longest_kill, longest_winner)  -- a finished match's sums for /api/stats; readSiteStats adds the missing rows on each read
 ratings(bot_version_id, hill_id, rating, rd, volatility, updated_at)          -- Glicko-2; each hill submission is one rating period
 audit(id, user_id, action, target, at)                                     -- action: protocol AUDIT_ACTIONS
 api_tokens(id, user_id, name, prefix, hash, created_at, last_used_at)     -- personal API tokens: SHA-256 of the token, never the token

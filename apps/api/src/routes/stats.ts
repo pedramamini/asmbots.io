@@ -9,8 +9,8 @@ export const STATS_KEY = 'stats'
 
 /**
  * `GET /api/stats` (PRODUCT_SPEC §12): the site in numbers. They come from KV while they are
- * younger than `STATS_TTL_SECONDS` (5 min), so the database reads every round of every match at
- * most once each 5 min, however many read the page; no request skips the cache. A browser keeps
+ * younger than `STATS_TTL_SECONDS` (5 min), so the database reads them at most once each 5 min,
+ * however many read the page; no request skips the cache. A browser keeps
  * them a minute.
  */
 export const stats = new Hono<AppEnv>().get('/', async (c) => {

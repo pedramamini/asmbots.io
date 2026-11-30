@@ -211,6 +211,32 @@ describe('GET /api/stats', () => {
     expect(records.mostMatches?.value).toBe(4)
   })
 
+  it('sums a match finished after the last read on the next read', async () => {
+    const before = await stats()
+    await env.KV.delete(STATS_KEY)
+    // The dwarf kills the imp at cycle 5: a new fastest kill, one more death.
+    await env.DB.prepare(
+      `INSERT INTO matches (id, a_version_id, b_version_id, participants_json, rounds, seed,
+         result_json, finished_at, replay_key) VALUES ('m6', 'v-dwarf', 'v-imp', ?1, 1, 1, ?2,
+         '2026-09-03T15:00:00.000Z', ?3)`,
+    )
+      .bind(
+        JSON.stringify(['v-dwarf', 'v-imp']),
+        result([round(0, [0], [6, 5], 6)]),
+        'a6'.repeat(32),
+      )
+      .run()
+    const after = await stats()
+    expect(after.deaths).toBe(before.deaths + 1)
+    expect(after.cycles).toBe(before.cycles + 6)
+    expect(after.records.fastestKill).toMatchObject({ value: 5, replayKey: 'a6'.repeat(32) })
+    await env.DB.prepare("DELETE FROM matches WHERE id = 'm6'").run()
+    const { n } = (await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM match_stats WHERE match_id = 'm6'",
+    ).first<{ n: number }>()) ?? { n: -1 }
+    expect(n).toBe(0)
+  })
+
   it('answers from KV for 5 minutes, then reads again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'))

@@ -90,6 +90,8 @@ describe('the schema', () => {
       'hill_submissions_active',
       'hill_submissions_hill',
       'hill_submissions_user',
+      'match_stats_fastest',
+      'match_stats_longest',
       'matches_a_version',
       'matches_b_version',
       'matches_hill_finished',
