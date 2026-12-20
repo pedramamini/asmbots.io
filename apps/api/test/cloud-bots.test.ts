@@ -24,9 +24,10 @@ import {
   UserDetail,
 } from '@asmbots/protocol'
 import { describe, expect, it } from 'vitest'
-import { PUBLIC_BOTS_KEY } from '../src/routes/bots'
+import type { Env } from '../src/env'
+import { BYTES_PUT_ATTEMPTS, PUBLIC_BOTS_KEY } from '../src/routes/bots'
 import { botBytesKey } from '../src/storage'
-import { errorOf, HALT, me, SPIN, send, signIn } from './fake-auth'
+import { errorOf, FAKE, HALT, me, SPIN, send, signIn } from './fake-auth'
 import { Jar } from './jar'
 
 /** Signs in `as` and makes a bot of `source`; returns the jar and the saved bot. */
@@ -111,6 +112,49 @@ describe('POST /api/bots/:id/versions', () => {
     const detail = parse(BotDetail, await (await send(jar, `/api/bots/${id}`)).json(), 'the bot')
     expect(detail.versions.map((v) => v.version)).toEqual([3, 2, 1])
     expect((await myBots(jar))[0]?.latest?.version).toBe(3)
+  })
+
+  /** The test env, its R2 bucket failing the first `failures` puts as R2 now and then does. */
+  function flakyR2(failures: number): { vars: Env; tries: () => number } {
+    let tries = 0
+    const put: R2Bucket['put'] = (...args) => {
+      tries++
+      if (tries <= failures) {
+        return Promise.reject(new Error('put: We encountered an internal error. (10001)'))
+      }
+      return env.REPLAYS.put(...args)
+    }
+    const replays = new Proxy(env.REPLAYS, {
+      get: (bucket, key) => (key === 'put' ? put : Reflect.get(bucket, key, bucket)),
+    })
+    return { vars: { ...FAKE, REPLAYS: replays }, tries: () => tries }
+  }
+
+  it('saves the version when an R2 put fails and the next try does not', async () => {
+    const { jar, saved } = await withBot('versioner-r2-retry')
+    const r2 = flakyR2(1)
+    const res = await send(jar, `/api/bots/${saved.bot.id}/versions`, {
+      method: 'POST',
+      body: { source: HALT },
+      vars: r2.vars,
+    })
+    expect(res.status).toBe(201)
+    expect(r2.tries()).toBe(2)
+    const made = parse(SavedBotVersion, await res.json(), 'the version')
+    expect(await env.REPLAYS.head(botBytesKey(made.version.bytesSha256))).not.toBeNull()
+  })
+
+  it(`is 500 when every one of ${BYTES_PUT_ATTEMPTS} R2 puts fails, and makes no version`, async () => {
+    const { jar, saved } = await withBot('versioner-r2-down')
+    const r2 = flakyR2(BYTES_PUT_ATTEMPTS)
+    const res = await send(jar, `/api/bots/${saved.bot.id}/versions`, {
+      method: 'POST',
+      body: { source: HALT },
+      vars: r2.vars,
+    })
+    expect(res.status).toBe(500)
+    expect(r2.tries()).toBe(BYTES_PUT_ATTEMPTS)
+    expect((await myBots(jar))[0]?.latest?.version).toBe(1)
   })
 
   it('is 422 for a source that does not assemble, and makes no version', async () => {

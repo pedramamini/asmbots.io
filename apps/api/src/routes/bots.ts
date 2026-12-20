@@ -138,6 +138,26 @@ function refused(c: Context<AppEnv>, made: Refused): Response {
   return errorResponse(c, 'unprocessable', `${made.message}${where}`)
 }
 
+/** Tries an R2 put this many times before the save fails. */
+export const BYTES_PUT_ATTEMPTS = 3
+
+/**
+ * Puts `bytes` at `key`, again after a failure: R2 now and then answers a put with an internal
+ * error that the next try does not hit (prod 2026-12-20 07:02Z: a version save answered 500 on
+ * "put: We encountered an internal error. (10001)"). The key is the bytes' hash, so a second put
+ * of the same bytes is harmless.
+ */
+async function putBytes(bucket: R2Bucket, key: string, bytes: Uint8Array): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await bucket.put(key, bytes)
+      return
+    } catch (error) {
+      if (attempt >= BYTES_PUT_ATTEMPTS) throw error
+    }
+  }
+}
+
 /**
  * Keeps the assembled bytes in R2 (content-addressed, so a put of bytes it has is harmless) and
  * returns the statement that inserts version `version` of bot `botId`.
@@ -149,7 +169,7 @@ async function versionInsert(
   source: string,
   made: Assembled,
 ): Promise<D1PreparedStatement> {
-  await c.env.REPLAYS.put(botBytesKey(made.sha256), made.out.bytes)
+  await putBytes(c.env.REPLAYS, botBytesKey(made.sha256), made.out.bytes)
   return c.env.DB.prepare(
     `INSERT INTO bot_versions (id, bot_id, version, source, bytes_sha256, size, author, strategy, isa)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
