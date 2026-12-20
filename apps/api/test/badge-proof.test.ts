@@ -7,8 +7,10 @@
 import { env } from 'cloudflare:workers'
 import { Leaderboard, parse, UserDetail } from '@asmbots/protocol'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { readLeaderboard } from '../src/db/leaderboard'
 import { send } from './fake-auth'
 import { Jar } from './jar'
+import { readLeaderboardScan } from './leaderboard-scan'
 
 const SHA = 'cd'.repeat(32)
 const key = (n: number) => String(n).repeat(64)
@@ -154,5 +156,10 @@ describe('the match that earned a badge', () => {
     const res = await send(new Jar(), '/api/users/ann')
     const detail = parse(UserDetail, await res.json(), 'the user')
     expect(detail.badges.find((b) => b.id === 'quickdraw')?.replayKey).toBe(key(3))
+  })
+
+  it('links the matches summing every match linked', async () => {
+    const now = new Date()
+    expect(await readLeaderboard(env.DB, now)).toEqual(await readLeaderboardScan(env.DB, now))
   })
 })

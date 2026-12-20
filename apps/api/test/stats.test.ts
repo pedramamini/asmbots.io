@@ -237,7 +237,7 @@ describe('GET /api/stats', () => {
     expect(n).toBe(0)
   })
 
-  it('answers from KV for 5 minutes, then reads again', async () => {
+  it('answers from KV for 5 minutes, then serves that copy while it reads again once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'))
     const first = await stats()
@@ -245,7 +245,9 @@ describe('GET /api/stats', () => {
     vi.setSystemTime(new Date(Date.parse(first.at) + STATS_TTL_SECONDS * 1000 - 1))
     expect((await stats()).users).toBe(2)
     vi.setSystemTime(new Date(Date.parse(first.at) + STATS_TTL_SECONDS * 1000))
-    expect((await stats()).users).toBe(3)
+    // The stale copy answers; the read again runs after the response.
+    expect((await stats()).users).toBe(2)
+    await vi.waitFor(async () => expect((await stats()).users).toBe(3))
     await env.DB.prepare("DELETE FROM users WHERE id = 'u3'").run()
   })
 })

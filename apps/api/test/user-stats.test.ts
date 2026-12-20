@@ -1,15 +1,12 @@
 /**
- * `readUserStats`: the matches it counts (duels by either version column, melees by their
- * participants, each match once, the private bots for the owner only), and a query plan that
- * reaches them through the version indexes, never a scan of every match (dr3's profile, 2026-11-15).
- * The leaderboard's and the profile's match queries read a page at a time, each match once (dr3's
- * profile again: the leaderboard's one query passed D1's 50 MB result limit).
+ * `readUserStats`: the matches it counts (duels on either side, melees, each entrant of the user's
+ * once, the private bots for the owner only), read from `version_stats` and `version_days`, never
+ * from the matches (dr3's profile scanned 28 M rows on 2026-11-15; the leaderboard took ~7 s on
+ * 2026-12-19).
  */
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { LEADERBOARD_MATCHES_SQL } from '../src/db/leaderboard'
-import { forEachPage } from '../src/db/paged'
-import { MATCHES_SQL, OWNED, readUserStats } from '../src/db/user-stats'
+import { readUserStats } from '../src/db/user-stats'
 
 const SHA = 'ef'.repeat(32)
 const T = '2026-11-15T05:00:00.000Z'
@@ -75,50 +72,27 @@ describe('readUserStats', () => {
     expect(stats).toMatchObject({ versions: 1, matches: 2, wins: 0, ties: 0, losses: 2 })
   })
 
-  it('reaches the matches through the version indexes, never a scan of every match', async () => {
-    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${MATCHES_SQL(OWNED(false))}`)
-      .bind('us-dre', 0, 4000)
-      .all<{ detail: string }>()
-    const plan = results.map((r) => r.detail)
-    expect(plan.some((d) => d.includes('matches_a_version'))).toBe(true)
-    expect(plan.some((d) => d.includes('matches_b_version'))).toBe(true)
-    // Nor a walk of every match in rowid order (the page key), which is a scan by another name.
-    expect(plan.filter((d) => /^(SCAN|SEARCH) (m|matches)\b(?!.*USING INDEX)/.test(d))).toEqual([])
+  it('counts the matches by the day they finished', async () => {
+    const stats = await readUserStats(env.DB, 'us-dre', false)
+    const day = stats.days.find((d) => d.day === T.slice(0, 10))
+    expect(day).toMatchObject({ matches: 5, wins: 2 })
   })
 
-  it('reads each of the user’s matches once, a page at a time', async () => {
-    const ids: string[] = []
-    await forEachPage<{ _rowid: number; finished_at: string }>(
-      env.DB,
-      MATCHES_SQL(OWNED(false)),
-      ['us-dre'],
-      (m) => ids.push(String(m._rowid)),
-      1,
-    )
-    expect(ids).toHaveLength(4)
-    expect(new Set(ids).size).toBe(4)
-  })
-})
-
-describe('the leaderboard’s matches', () => {
-  it('reads every finished match once, a page at a time', async () => {
-    const { n } = (await env.DB.prepare(
-      'SELECT COUNT(*) AS n FROM matches WHERE result_json IS NOT NULL',
-    ).first<{ n: number }>()) as { n: number }
-    const seen = new Set<number>()
-    let rows = 0
-    await forEachPage<{ _rowid: number }>(
-      env.DB,
-      LEADERBOARD_MATCHES_SQL,
-      [],
-      (m) => {
-        rows++
-        seen.add(m._rowid)
+  it('reads no match: every statement it runs reads the kept totals', async () => {
+    let sql = ''
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (query: string) => {
+            sql += `${query}\n`
+            return target.prepare(query)
+          }
+        const value = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
       },
-      2,
-    )
-    expect(n).toBeGreaterThan(2)
-    expect(rows).toBe(n)
-    expect(seen.size).toBe(n)
+    })
+    await readUserStats(db, 'us-dre', false)
+    expect(sql).toContain('version_stats')
+    expect(sql).not.toMatch(/\bmatches\s+m\b|FROM matches\b/)
   })
 })

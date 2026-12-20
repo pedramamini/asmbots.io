@@ -34,7 +34,7 @@ export const users = new Hono<AppEnv>().get('/:handle', async (c) => {
     listUserHillBests(c.env.DB, user.id),
     listUserChampionships(c.env.DB, user.id),
     readUserStats(c.env.DB, user.id, publicOnly),
-    leaderboardOf(c.env, Date.now()),
+    leaderboardOf(c.env, Date.now(), (work) => c.executionCtx.waitUntil(work)),
   ])
   const badges = board.users.find((row) => row.user.id === user.id)?.badges ?? []
   return c.json({ user, bots, hills, championships, stats, badges } satisfies UserDetail)

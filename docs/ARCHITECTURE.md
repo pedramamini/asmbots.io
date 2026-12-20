@@ -163,6 +163,9 @@ tournaments(id, slug, name, kind, status, config_json, bracket_json, owner_id, s
 tournament_entries(tournament_id, bot_version_id, seed, user_id, entered_at)  -- seed: the Runner's entrant order from its start; user_id: an open entry's user, one entry a user
 matches(id, tournament_id, hill_id, a_version_id, b_version_id, participants_json, rounds, seed, result_json, replay_key, finished_at, match_key)  -- match_key: tourney matchHash
 match_stats(match_id, day, deaths, survivals, cycles, fastest_kill, fastest_winner, longest_kill, longest_winner)  -- a finished match's sums for /api/stats; readSiteStats adds the missing rows on each read
+match_entrants(match_rowid, match_id, slot, version_id, other_id, day, finished_at, open, won, tied, lost, flawless, giant, kills, fastest_kill, rounds, survived, cycles, last_standing)  -- an entrant's numbers in a finished match; a trigger on matches adds, changes, and deletes them (view match_entrant_facts)
+version_stats(version_id, matches, wins, ties, losses, kills, rounds, survived, cycles, flawless, last_standing, fastest_kill, first_fastest, first_win, first_flawless, first_last, last_at)  -- a version's running totals for the leaderboard and profiles; a trigger on match_entrants keeps them (view version_stats_facts sums them again)
+version_days(version_id, day, matches, wins)  -- a version's matches and wins by day, for a profile's days
 ratings(bot_version_id, hill_id, rating, rd, volatility, updated_at)          -- Glicko-2; each hill submission is one rating period
 audit(id, user_id, action, target, at)                                     -- action: protocol AUDIT_ACTIONS
 api_tokens(id, user_id, name, prefix, hash, created_at, last_used_at)     -- personal API tokens: SHA-256 of the token, never the token

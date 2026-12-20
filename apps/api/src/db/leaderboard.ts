@@ -4,6 +4,8 @@
  * Bot numbers count a user's public bots; match, hill, and championship numbers count every bot
  * they own, since those results are public on the hill and tournament pages. Deleted bots count
  * nowhere. The house (the `system` user, owner of the roster) has a row and no rank or badges.
+ * Match numbers come from `version_stats`, kept as each match is stored (migration 0017), never
+ * from the matches' JSON: on 2026-12-19 summing 65k matches took ~7 s and stacked misses 500ed.
  */
 import {
   awardBadges,
@@ -11,16 +13,11 @@ import {
   DELETED_HANDLE,
   type Leaderboard,
   type LeaderRow,
-  type MatchOutcome,
   type PlayerFacts,
   weightClassOf,
 } from '@asmbots/protocol'
-import { forEachPage } from './paged'
 import { toUser, type UserRow } from './queries'
 import { SYSTEM_USER } from './seed'
-
-/** Matches of at least this many rounds can be flawless. */
-const FLAWLESS_ROUNDS = 5
 
 interface BotRow {
   owner_id: string
@@ -36,20 +33,61 @@ interface VersionRow {
   visibility: string
 }
 
-interface MatchRow {
-  _rowid: number
-  participants_json: string
-  result_json: string
+/** A living version's totals over its matches (`version_stats`, migration 0017). */
+interface StatsRow {
+  version_id: string
+  matches: number
+  wins: number
+  ties: number
+  losses: number
+  kills: number
   rounds: number
-  replay_key: string | null
-  hill_id: string | null
-  tournament_id: string | null
+  survived: number
+  cycles: number
+  flawless: number
+  last_standing: number
+  fastest_kill: number | null
+  first_fastest: number | null
+  first_win: number | null
+  first_flawless: number | null
+  first_last: number | null
 }
 
-/** Every finished match, a page after rowid `?1` (`forEachPage`). */
-export const LEADERBOARD_MATCHES_SQL = `SELECT m.rowid AS _rowid, m.participants_json, m.result_json,
-   m.rounds, m.replay_key, m.hill_id, m.tournament_id FROM matches m
-   WHERE m.result_json IS NOT NULL AND m.rowid > ?1 ORDER BY m.rowid LIMIT ?2`
+/**
+ * An entrant's match the reader decides on (`match_entrants`): a giant kill (counted only while
+ * the giant's bot lives), or a badge's event in a match that is not open (a hill's or a
+ * tournament's), whose replay anyone may watch only while every bot in it is public.
+ */
+interface EventRow {
+  version_id: string
+  match_rowid: number
+  open: number
+  giant: number
+  won: number
+  flawless: number
+  last_standing: number
+  fastest_kill: number | null
+  participants_json: string | null
+}
+
+/**
+ * The badge events read one by one, each through its partial index: every giant kill whose giant
+ * lives, and every event of a match not open that has a replay. Both are few (prod 2026-12-19:
+ * 3.5k giant kills, no match not open); the rest is in `version_stats`.
+ */
+export const LEADERBOARD_EVENTS_SQL = `SELECT e.version_id, e.match_rowid, e.open, e.giant, e.won,
+     e.flawless, e.last_standing, e.fastest_kill,
+     CASE WHEN e.open = 0 AND m.replay_key IS NOT NULL THEN m.participants_json END
+       AS participants_json
+   FROM match_entrants e INDEXED BY match_entrants_giant JOIN matches m ON m.id = e.match_id
+   WHERE e.giant = 1 AND EXISTS (SELECT 1 FROM bot_versions ov JOIN bots ob ON ob.id = ov.bot_id
+       WHERE ov.id = e.other_id AND ob.deleted_at IS NULL)
+   UNION ALL
+   SELECT e.version_id, e.match_rowid, e.open, 0, e.won, e.flawless, e.last_standing,
+     e.fastest_kill, m.participants_json
+   FROM match_entrants e INDEXED BY match_entrants_closed JOIN matches m ON m.id = e.match_id
+   WHERE e.open = 0 AND m.replay_key IS NOT NULL
+     AND (e.won = 1 OR e.last_standing > 0 OR e.fastest_kill IS NOT NULL)`
 
 interface EntryRow {
   bot_version_id: string
@@ -115,37 +153,41 @@ const most = (a: number | null, b: number) => (a === null ? b : Math.max(a, b))
 
 /** The leaderboard as of `now`. */
 export async function readLeaderboard(db: D1Database, now: Date): Promise<Leaderboard> {
-  const [users, bots, versions, entries, crowns, submissions, tournaments] = await db.batch<
-    Record<string, unknown>
-  >([
-    db.prepare('SELECT * FROM users WHERE handle <> ? ORDER BY created_at').bind(DELETED_HANDLE),
-    db.prepare(
-      `SELECT b.owner_id, b.visibility,
+  const [users, bots, versions, entries, crowns, submissions, tournaments, stats, events] =
+    await db.batch<Record<string, unknown>>([
+      db.prepare('SELECT * FROM users WHERE handle <> ? ORDER BY created_at').bind(DELETED_HANDLE),
+      db.prepare(
+        `SELECT b.owner_id, b.visibility,
            (SELECT v.size FROM bot_versions v WHERE v.bot_id = b.id ORDER BY v.version DESC LIMIT 1)
              AS size,
            (SELECT COUNT(*) FROM bot_versions v WHERE v.bot_id = b.id) AS versions
          FROM bots b WHERE b.deleted_at IS NULL`,
-    ),
-    db.prepare(
-      `SELECT v.id, v.size, b.owner_id, b.visibility FROM bot_versions v JOIN bots b ON b.id = v.bot_id
+      ),
+      db.prepare(
+        `SELECT v.id, v.size, b.owner_id, b.visibility FROM bot_versions v JOIN bots b ON b.id = v.bot_id
          WHERE b.deleted_at IS NULL`,
-    ),
-    db.prepare('SELECT bot_version_id, rank, reign FROM hill_entries'),
-    db.prepare(
-      `SELECT bot_version_id FROM hill_history
+      ),
+      db.prepare('SELECT bot_version_id, rank, reign FROM hill_entries'),
+      db.prepare(
+        `SELECT bot_version_id FROM hill_history
          WHERE event = 'entered' AND rank = 1 AND submission_id IS NOT NULL`,
-    ),
-    db.prepare(
-      `SELECT user_id, COUNT(*) AS n FROM hill_submissions WHERE status = 'finished'
+      ),
+      db.prepare(
+        `SELECT user_id, COUNT(*) AS n FROM hill_submissions WHERE status = 'finished'
          GROUP BY user_id`,
-    ),
-    db.prepare(
-      `SELECT e.bot_version_id, e.tournament_id, t.owner_id IS NULL AS championship,
+      ),
+      db.prepare(
+        `SELECT e.bot_version_id, e.tournament_id, t.owner_id IS NULL AS championship,
            t.champion_id
          FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id
          WHERE t.status = 'finished'`,
-    ),
-  ])
+      ),
+      db.prepare(
+        `SELECT s.* FROM version_stats s JOIN bot_versions v ON v.id = s.version_id
+         JOIN bots b ON b.id = v.bot_id WHERE b.deleted_at IS NULL`,
+      ),
+      db.prepare(LEADERBOARD_EVENTS_SQL),
+    ])
   const rows = <T>(result: D1Result<Record<string, unknown>> | undefined) =>
     (result?.results ?? []) as unknown as T[]
   const userRows = rows<UserRow>(users)
@@ -177,72 +219,87 @@ export async function readLeaderboard(db: D1Database, now: Date): Promise<Leader
     t.classes = set.size
   }
 
-  // Every finished match, a page at a time: in one query they passed D1's 50 MB result limit.
-  await forEachPage<MatchRow>(db, LEADERBOARD_MATCHES_SQL, [], (m) => {
-    const ids = JSON.parse(m.participants_json) as string[]
-    const { points, rounds = [] } = JSON.parse(m.result_json) as MatchOutcome
-    const top = Math.max(...points)
-    const tops = points.filter((p) => p === top).length
-    const duel = ids.length === 2
-    // The replay a badge links to, if anyone may watch it: a hill's or a tournament's match is
-    // public on its page; any other only when every bot in it is public.
-    const key =
-      m.replay_key !== null &&
-      (m.hill_id !== null ||
-        m.tournament_id !== null ||
-        ids.every((id) => version.get(id)?.visibility === 'public'))
-        ? m.replay_key
-        : null
-    ids.forEach((id, at) => {
-      const t = ownerOf(id)
-      if (t === undefined) return
-      /** Keeps this match as the proof of `badge`, if it has none yet. */
-      const prove = (badge: BadgeId) => {
-        if (key !== null && t.proof[badge] === undefined) t.proof[badge] = key
-      }
-      t.matches++
-      const p = points[at] ?? 0
-      const won = p === top && tops === 1
-      if (won) {
-        t.wins++
-        prove('first-blood')
-      } else if (p === top) t.ties++
-      else t.losses++
-      if (won && duel) {
-        const other = 1 - at
-        if ((points[other] ?? 0) === 0 && m.rounds >= FLAWLESS_ROUNDS) {
-          t.flawless++
-          prove('flawless')
-        }
-        const mine = version.get(id)?.size ?? 0
-        const theirs = version.get(ids[other] ?? '')?.size ?? 0
-        if (mine > 0 && theirs >= 2 * mine) {
-          t.giantKills++
-          prove('giant-killer')
-        }
-      }
-      for (const round of rounds) {
-        t.rounds++
-        const alive = round.survivors.includes(at)
-        if (alive) t.survived++
-        t.cycles += round.survival[at] ?? 0
-        if (!alive || round.survivors.length !== 1) continue
-        if (duel) {
-          t.kills++
-          const died = round.survival[1 - at] ?? 0
-          if (t.fastestKill === null || died < t.fastestKill) {
-            // A faster kill: its match is the proof, or none if no one else may watch it.
-            t.fastestKill = died
-            if (key === null) delete t.proof.quickdraw
-            else t.proof.quickdraw = key
-          } else if (died === t.fastestKill) prove('quickdraw')
-        } else {
-          t.lastStanding++
-          prove('last-standing')
-        }
-      }
-    })
-  })
+  // Each living version's totals (`version_stats`), kept as its matches are stored.
+  for (const v of rows<StatsRow>(stats)) {
+    const t = ownerOf(v.version_id)
+    if (t === undefined) continue
+    t.matches += v.matches
+    t.wins += v.wins
+    t.ties += v.ties
+    t.losses += v.losses
+    t.kills += v.kills
+    t.rounds += v.rounds
+    t.survived += v.survived
+    t.cycles += v.cycles
+    t.flawless += v.flawless
+    t.lastStanding += v.last_standing
+    if (v.fastest_kill !== null) t.fastestKill = least(t.fastestKill, v.fastest_kill)
+  }
+
+  /**
+   * The match each badge's replay is taken from: the first (by matches.rowid) that anyone may
+   * watch, a hill's or a tournament's, or one whose bots are all living and public. The quickdraw
+   * takes the first kill as fast as the owner's fastest.
+   */
+  const first = new Map<Tally, Partial<Record<BadgeId, number>>>()
+  const consider = (t: Tally, badge: BadgeId, at: number | null) => {
+    if (at === null) return
+    const firsts = first.get(t) ?? {}
+    const was = firsts[badge]
+    if (was === undefined || at < was) firsts[badge] = at
+    first.set(t, firsts)
+  }
+  for (const v of rows<StatsRow>(stats)) {
+    const t = ownerOf(v.version_id)
+    if (t === undefined) continue
+    consider(t, 'first-blood', v.first_win)
+    consider(t, 'flawless', v.first_flawless)
+    consider(t, 'last-standing', v.first_last)
+    if (v.fastest_kill !== null && v.fastest_kill === t.fastestKill)
+      consider(t, 'quickdraw', v.first_fastest)
+  }
+  for (const e of rows<EventRow>(events)) {
+    const t = ownerOf(e.version_id)
+    if (t === undefined) continue
+    // A match not open has its participants here only when it has a replay.
+    const watchable =
+      e.open === 1 ||
+      (e.participants_json !== null &&
+        (JSON.parse(e.participants_json) as string[]).every(
+          (id) => version.get(id)?.visibility === 'public',
+        ))
+    // A giant kill counts while the giant lives (the query's join), watchable or not.
+    if (e.giant === 1) {
+      t.giantKills++
+      if (watchable) consider(t, 'giant-killer', e.match_rowid)
+    }
+    if (e.open === 1 || !watchable) continue
+    if (e.won === 1) consider(t, 'first-blood', e.match_rowid)
+    if (e.flawless === 1) consider(t, 'flawless', e.match_rowid)
+    if (e.last_standing > 0) consider(t, 'last-standing', e.match_rowid)
+    if (e.fastest_kill !== null && e.fastest_kill === t.fastestKill)
+      consider(t, 'quickdraw', e.match_rowid)
+  }
+  // The replays of those matches, one query.
+  const wanted = [...new Set([...first.values()].flatMap((f) => Object.values(f)))]
+  const replays = new Map<number, string>()
+  if (wanted.length > 0) {
+    const { results } = await db
+      .prepare(
+        `SELECT DISTINCT e.match_rowid, m.replay_key FROM match_entrants e
+           JOIN matches m ON m.id = e.match_id
+           WHERE e.match_rowid IN (SELECT value FROM json_each(?)) AND m.replay_key IS NOT NULL`,
+      )
+      .bind(JSON.stringify(wanted))
+      .all<{ match_rowid: number; replay_key: string }>()
+    for (const r of results) replays.set(r.match_rowid, r.replay_key)
+  }
+  for (const [t, firsts] of first) {
+    for (const [badge, at] of Object.entries(firsts) as [BadgeId, number][]) {
+      const key = replays.get(at)
+      if (key !== undefined) t.proof[badge] = key
+    }
+  }
 
   for (const e of rows<EntryRow>(entries)) {
     const t = ownerOf(e.bot_version_id)

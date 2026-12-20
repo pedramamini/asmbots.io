@@ -1,13 +1,17 @@
 /**
  * `GET /api/leaderboard`: each user's numbers (public bots for the bot numbers, every living bot
  * for the rest), the rank by wins, the house apart, the badges; the profile's badges; the cache.
+ * The kept totals (`version_stats`, migration 0017) give the board summing every match gave, as
+ * matches are stored, changed, and deleted, and bots are hidden or deleted.
  */
 import { env } from 'cloudflare:workers'
 import { Leaderboard, parse, UserDetail } from '@asmbots/protocol'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { readLeaderboard } from '../src/db/leaderboard'
 import { LEADERBOARD_KEY } from '../src/routes/leaderboard'
 import { send } from './fake-auth'
 import { Jar } from './jar'
+import { readLeaderboardScan } from './leaderboard-scan'
 
 const SHA = 'ab'.repeat(32)
 
@@ -223,5 +227,44 @@ describe('GET /api/leaderboard', () => {
     await env.KV.delete(LEADERBOARD_KEY)
     expect((await board()).users).toHaveLength(first.users.length + 1)
     await env.DB.prepare("DELETE FROM users WHERE id = 'u9'").run()
+  })
+})
+
+describe('the kept totals', () => {
+  /** The board from the kept totals, and as summing every match read it, at one time. */
+  async function both() {
+    const now = new Date()
+    return [await readLeaderboard(env.DB, now), await readLeaderboardScan(env.DB, now)]
+  }
+
+  /** Every version's kept totals, as summing its entrants again gives them. */
+  async function drift() {
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM (SELECT * FROM version_stats EXCEPT SELECT * FROM version_stats_facts)
+       UNION ALL SELECT * FROM (SELECT * FROM version_stats_facts EXCEPT SELECT * FROM version_stats)`,
+    ).all()
+    return results
+  }
+
+  it('give the board summing every match gives', async () => {
+    const [kept, scanned] = await both()
+    expect(kept).toEqual(scanned)
+    expect(await drift()).toEqual([])
+  })
+
+  it('follow a match changed or deleted, and a bot hidden or deleted', async () => {
+    const steps = [
+      `UPDATE matches SET result_json = '${result([0, 3], [round(0, [1], [4, 12], 12)])}'
+         WHERE id = 'm3'`,
+      "DELETE FROM matches WHERE id = 'm2'",
+      "UPDATE bots SET visibility = 'private' WHERE id = 'b-tiny'",
+      "UPDATE bots SET deleted_at = '2026-12-19T00:00:00.000Z' WHERE id = 'b-huge'",
+    ]
+    for (const sql of steps) {
+      await env.DB.prepare(sql).run()
+      const [kept, scanned] = await both()
+      expect(kept, sql).toEqual(scanned)
+      expect(await drift(), sql).toEqual([])
+    }
   })
 })
