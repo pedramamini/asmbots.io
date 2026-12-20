@@ -18,40 +18,67 @@ if (where !== '--local' && where !== '--remote') {
   process.exit(2)
 }
 
-/** Matches a statement: ~0.2 s locally, a few seconds on D1. */
+/** Matches a statement: ~0.2 s locally, ~1.5 s on D1. */
 const CHUNK = 2000
+
+/**
+ * The rest between statements, and after D1 answers "overloaded" (code 7429: too much in a 10 s
+ * window, which prod hit after 22 statements back to back on 2026-12-19) before trying again.
+ */
+const REST_MS = 3000
+const OVERLOADED_REST_MS = 15000
+const TRIES = 5
 
 const wrangler = fileURLToPath(new URL('../node_modules/.bin/wrangler', import.meta.url))
 const cwd = fileURLToPath(new URL('..', import.meta.url))
 
-/** The rows of `sql`, run by wrangler. */
-function query<T>(sql: string): T[] {
-  const out = execFileSync(
-    wrangler,
-    ['d1', 'execute', 'asmbots', '--json', '--command', sql, where as string, ...flags],
-    { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  )
-  return (JSON.parse(out) as { results: T[] }[])[0]?.results ?? []
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The rows of `sql`, run by wrangler; tried again while D1 is overloaded. */
+async function query<T>(sql: string): Promise<T[]> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const out = execFileSync(
+        wrangler,
+        ['d1', 'execute', 'asmbots', '--json', '--command', sql, where as string, ...flags],
+        { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: 'pipe' },
+      )
+      return (JSON.parse(out) as { results: T[] }[])[0]?.results ?? []
+    } catch (error) {
+      const said = String((error as { stdout?: string }).stdout ?? error)
+      if (!said.includes('7429') || tries >= TRIES) throw error
+      console.log(`  D1 overloaded, resting ${OVERLOADED_REST_MS / 1000} s`)
+      await sleep(OVERLOADED_REST_MS)
+    }
+  }
 }
 
-const [{ last } = { last: 0 }] = query<{ last: number | null }>(
-  'SELECT COALESCE(MAX(rowid), 0) AS last FROM matches',
+// From the first finished match without entrants, so a run cut off goes on where it stopped.
+const [{ first, last } = { first: null, last: 0 }] = await query<{
+  first: number | null
+  last: number
+}>(
+  `SELECT (SELECT MIN(m.rowid) FROM matches m WHERE m.result_json IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM match_entrants e WHERE e.match_id = m.id)) AS first,
+     COALESCE((SELECT MAX(rowid) FROM matches), 0) AS last`,
 )
-console.log(`backfill: matches up to rowid ${last}, ${CHUNK} a statement`)
-for (let after = 0; after < (last ?? 0); after += CHUNK) {
+const start = first === null ? last : first - 1
+console.log(`backfill: matches rowid ${start + 1}..${last}, ${CHUNK} a statement`)
+for (let after = start; after < last; after += CHUNK) {
   const started = Date.now()
-  query(
+  await query(
     `INSERT OR IGNORE INTO match_entrants SELECT * FROM match_entrant_facts
      WHERE match_rowid > ${after} AND match_rowid <= ${after + CHUNK}`,
   )
   console.log(`  rowid ${after + 1}..${after + CHUNK}: ${Date.now() - started} ms`)
+  await sleep(REST_MS)
 }
 
-const [missing] = query<{ n: number }>(
+const [missing] = await query<{ n: number }>(
   `SELECT COUNT(*) AS n FROM matches m WHERE m.result_json IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM match_entrants e WHERE e.match_id = m.id)`,
 )
-const [drift] = query<{ n: number }>(
+const [drift] = await query<{ n: number }>(
   `SELECT COUNT(*) AS n FROM (
      SELECT * FROM (SELECT * FROM version_stats EXCEPT SELECT * FROM version_stats_facts)
      UNION ALL SELECT * FROM (SELECT * FROM version_stats_facts EXCEPT SELECT * FROM version_stats)
