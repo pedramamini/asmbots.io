@@ -198,10 +198,12 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     db.prepare(kills('fastest')),
     db.prepare(kills('longest')),
     db.prepare(
-      `SELECT MAX(v.id) AS version_id, COUNT(*) AS n
-         FROM matches m, json_each(m.participants_json) p
-         JOIN bot_versions v ON v.id = p.value JOIN bots b ON b.id = v.bot_id
-         WHERE m.result_json IS NOT NULL AND b.deleted_at IS NULL
+      // `version_stats` keeps each version's finished matches (0017), so this reads a row a
+      // version, not every match's participants (prod 2026-12-20: 600k rows, 320 ms a read).
+      `SELECT MAX(v.id) AS version_id, SUM(s.matches) AS n
+         FROM version_stats s
+         JOIN bot_versions v ON v.id = s.version_id JOIN bots b ON b.id = v.bot_id
+         WHERE b.deleted_at IS NULL
          GROUP BY v.bot_id ORDER BY n DESC, v.bot_id LIMIT 1`,
     ),
   ])

@@ -209,6 +209,7 @@ describe('GET /api/stats', () => {
     expect(records.longestReign).toMatchObject({ value: 4, hill: { slug: 'main' } })
     expect(records.longestReign?.bot.slug).toBe('dwarf')
     expect(records.mostMatches?.value).toBe(4)
+    expect(records.mostMatches?.bot.slug).toBe('dwarf')
   })
 
   it('sums a match finished after the last read on the next read', async () => {
@@ -230,6 +231,7 @@ describe('GET /api/stats', () => {
     expect(after.deaths).toBe(before.deaths + 1)
     expect(after.cycles).toBe(before.cycles + 6)
     expect(after.records.fastestKill).toMatchObject({ value: 5, replayKey: 'a6'.repeat(32) })
+    expect(after.records.mostMatches?.value).toBe((before.records.mostMatches?.value ?? 0) + 1)
     await env.DB.prepare("DELETE FROM matches WHERE id = 'm6'").run()
     const { n } = (await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM match_stats WHERE match_id = 'm6'",
