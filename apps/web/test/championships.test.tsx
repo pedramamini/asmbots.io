@@ -22,7 +22,7 @@ import {
   titleHolders,
   when,
 } from '../src/features/tournaments/ChampionshipsPage'
-import { answer, hang, renderAt, useApiServer } from './api-server'
+import { answer, hang, refuse, renderAt, useApiServer } from './api-server'
 import { CONFIG, DWARF, IMP, PAPER } from './fixtures/api'
 
 useDom()
@@ -117,7 +117,12 @@ describe('the championships feed', () => {
 })
 
 describe('the championships page', () => {
-  useApiServer(answer('/championships', FEED), hang('/tournaments/*'))
+  useApiServer(
+    answer('/championships', FEED),
+    hang('/tournaments/*'),
+    // Nobody is signed in: /me says so at once, not by the test's timing.
+    refuse('/me', 401, 'unauthorized', 'sign in first'),
+  )
 
   it("shows next week's five, each open, with the clock and the entry window", async () => {
     await renderAt('/tournaments/championships', () => <ChampionshipsPage />)
