@@ -325,7 +325,11 @@ export const hills = new Hono<AppEnv>()
     const botVersionId = bot === undefined ? undefined : idParam(bot, 'the bot version id')
     const limit = wholeParam(c.req.query('limit'), 'the limit', 1, MAX_LIMIT, 50)
     const hill = await hillOf(c)
-    const matches = await listHillMatches(c.env.DB, hill.id, { botVersionId, limit })
+    const matches = await listHillMatches(c.env.DB, hill.id, {
+      botVersionId,
+      limit,
+      duel: hill.scoring === 'duel',
+    })
     const labels = await listBotLabels(
       c.env.DB,
       matches.flatMap((m) => m.participants),

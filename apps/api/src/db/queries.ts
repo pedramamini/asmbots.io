@@ -954,11 +954,20 @@ export async function getMatchRow(db: D1Database, id: string): Promise<MatchRow 
   return db.prepare('SELECT * FROM matches WHERE id = ?').bind(id).first<MatchRow>()
 }
 
-/** A hill's finished matches, newest first; with `botVersionId`, only the ones it played. */
+/**
+ * A hill's finished matches, newest first; with `botVersionId`, only the ones it played. On a
+ * duel hill every match is a duel, so its two version columns find them by index (`+hill_id`
+ * keeps SQLite off the hill index, which reads every match of the hill: prod 2026-12-21, 85% of
+ * D1's rows read). A melee hill's matches name their bots only in `participants_json`.
+ */
 export async function listHillMatches(
   db: D1Database,
   hillId: string,
-  { botVersionId, limit = 50 }: { botVersionId?: string | undefined; limit?: number } = {},
+  {
+    botVersionId,
+    limit = 50,
+    duel = false,
+  }: { botVersionId?: string | undefined; limit?: number; duel?: boolean } = {},
 ): Promise<Match[]> {
   const statement =
     botVersionId === undefined
@@ -968,13 +977,21 @@ export async function listHillMatches(
              ORDER BY finished_at DESC LIMIT ?`,
           )
           .bind(hillId, clampLimit(limit))
-      : db
-          .prepare(
-            `SELECT m.* FROM matches m WHERE m.hill_id = ? AND m.finished_at IS NOT NULL
-             AND EXISTS (SELECT 1 FROM json_each(m.participants_json) WHERE value = ?)
-             ORDER BY m.finished_at DESC LIMIT ?`,
-          )
-          .bind(hillId, botVersionId, clampLimit(limit))
+      : duel
+        ? db
+            .prepare(
+              `SELECT * FROM matches WHERE +hill_id = ?1 AND finished_at IS NOT NULL
+               AND (a_version_id = ?2 OR b_version_id = ?2)
+               ORDER BY finished_at DESC LIMIT ?3`,
+            )
+            .bind(hillId, botVersionId, clampLimit(limit))
+        : db
+            .prepare(
+              `SELECT m.* FROM matches m WHERE m.hill_id = ? AND m.finished_at IS NOT NULL
+               AND EXISTS (SELECT 1 FROM json_each(m.participants_json) WHERE value = ?)
+               ORDER BY m.finished_at DESC LIMIT ?`,
+            )
+            .bind(hillId, botVersionId, clampLimit(limit))
   const { results } = await statement.all<MatchRow>()
   return results.map(toMatch)
 }

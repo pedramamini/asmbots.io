@@ -163,6 +163,26 @@ describe('query helpers', () => {
     expect(await listHillMatches(env.DB, 'h1', { limit: 1 })).toHaveLength(1)
   })
 
+  it('finds one bot’s matches on a duel hill by its version columns', async () => {
+    const columns = (a: string | null, b: string | null, id: string) =>
+      env.DB.prepare('UPDATE matches SET a_version_id = ?, b_version_id = ? WHERE id = ?')
+        .bind(a, b, id)
+        .run()
+    await columns('v2', 'v3', 'm1')
+    await columns('v3', 'v1', 'm2')
+    try {
+      const ids = async (v: string) =>
+        (await listHillMatches(env.DB, 'h1', { botVersionId: v, duel: true })).map((m) => m.id)
+      expect(await ids('v2')).toEqual(['m1'])
+      expect(await ids('v3')).toEqual(['m2', 'm1'])
+      expect(await ids('v1')).toEqual(['m2'])
+      expect(await ids('nope')).toEqual([])
+    } finally {
+      await columns(null, null, 'm1')
+      await columns(null, null, 'm2')
+    }
+  })
+
   it('reads tournaments, running first, with their matches', async () => {
     expect((await listTournaments(env.DB)).map((s) => s.tournament.id)).toEqual(['t2', 't1'])
     const t2 = await getTournament(env.DB, 't2')
