@@ -3,6 +3,7 @@ import { type LiveEvent, parse, RunnerJob, runnerJobId, type Standing } from '@a
 import type { MatchResult } from '@asmbots/tourney'
 import { recordMatch } from '../analytics'
 import type { Env } from '../env'
+import { sealHillEvents } from '../hill-privacy'
 import { log } from '../middleware'
 import { endSubmission, finalizeHill, setupHill } from '../runner/hill'
 import {
@@ -16,7 +17,6 @@ import {
   type RunnerStatus,
   statusOf,
 } from '../runner/job'
-import { sealHillEvents } from '../hill-privacy'
 import { liveMatch, playHead } from '../runner/play'
 import {
   advanceBracket,

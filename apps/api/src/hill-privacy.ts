@@ -67,9 +67,7 @@ export function anonymize<T>(value: T, viewer: Viewer | null): T {
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
   if (isLabel(record)) return hillLabel(record as unknown as BotLabel, viewer) as T
-  return Object.fromEntries(
-    Object.entries(record).map(([k, v]) => [k, anonymize(v, viewer)]),
-  ) as T
+  return Object.fromEntries(Object.entries(record).map(([k, v]) => [k, anonymize(v, viewer)])) as T
 }
 
 /** Whether `viewer` may have the code of every bot of `labels`: each is the house's or theirs. */
@@ -94,13 +92,13 @@ export function sealMatches(
 
 /**
  * How many bot versions of match `m` (a row) are not the house's and not owned by `owner` (an SQL
- * expression, `NULL` for no one): a deleted version counts.
+ * expression, `NULL` for no one): a version or bot no longer stored counts, whoever asks.
  */
 const foreign = (owner: string) => `(SELECT COUNT(*) FROM json_each(m.participants_json) j
   LEFT JOIN bot_versions v ON v.id = j.value
   LEFT JOIN bots b ON b.id = v.bot_id
   LEFT JOIN users u ON u.id = b.owner_id
-  WHERE u.handle IS NOT '${HOUSE_HANDLE}' AND b.owner_id IS NOT ${owner})`
+  WHERE u.handle IS NOT '${HOUSE_HANDLE}' AND (b.owner_id IS NULL OR b.owner_id IS NOT ${owner}))`
 const FOREIGN = foreign('?2')
 
 /**

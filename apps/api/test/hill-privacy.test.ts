@@ -188,6 +188,28 @@ describe('the sealed hill', () => {
     const replay = parseReplay(await res.json())
     expect(replay.bots.map((b) => b.name).sort()).toEqual(['Halt', 'Loop'])
   })
+
+  it('keeps a match sealed when a player bot in it is gone from the database', async () => {
+    const { id, key } = await playedKey()
+    // A row whose version no longer exists: the owner of the rest does not own it.
+    await env.DB.prepare(
+      `INSERT INTO matches (id, hill_id, participants_json, rounds, seed, replay_key, finished_at)
+       VALUES ('gone-1', 'hill-secret', '["no-such-version"]', 3, 1, ?, ?)`,
+    )
+      .bind(key, '2026-12-22T00:00:00.000Z')
+      .run()
+    try {
+      for (const jar of [new Jar(), alice]) {
+        expect((await send(jar, `/api/replays/${key}`)).status).toBe(403)
+      }
+      expect((await send(new Jar(), '/api/matches/gone-1/verify')).status).not.toBe(200)
+      expect((await send(new Jar(), `/api/matches/${encodeURIComponent(id)}/verify`)).status).toBe(
+        403,
+      )
+    } finally {
+      await env.DB.prepare("DELETE FROM matches WHERE id = 'gone-1'").run()
+    }
+  })
 })
 
 describe('a bot that loses its crown', () => {

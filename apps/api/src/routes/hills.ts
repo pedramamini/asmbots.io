@@ -362,7 +362,9 @@ export const hills = new Hono<AppEnv>()
       match,
       bots: match.participants.map((id) => labels.get(id) ?? null),
     }))
-    return c.json(anonymize({ matches: sealMatches(summaries, viewer) } satisfies MatchList, viewer))
+    return c.json(
+      anonymize({ matches: sealMatches(summaries, viewer) } satisfies MatchList, viewer),
+    )
   })
   .get('/:slug/history', async (c) => {
     const limit = wholeParam(c.req.query('limit'), 'the limit', 1, MAX_LIMIT, 20)
