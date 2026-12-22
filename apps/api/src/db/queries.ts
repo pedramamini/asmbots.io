@@ -1243,7 +1243,10 @@ function takesEntries(t: Tournament, now: number): boolean {
   )
 }
 
-/** Summaries of `rows`, with their champions' labels. */
+/**
+ * Summaries of `rows`, with their champions' labels. A summary leaves its bracket out (null): the
+ * trees were 262 of the list's 274 KB, and only a tournament's own page (`getTournament`) draws one.
+ */
 async function tournamentSummaries(
   db: D1Database,
   rows: readonly TournamentSummaryRow[],
@@ -1254,7 +1257,7 @@ async function tournamentSummaries(
   )
   const now = Date.now()
   return rows.map((row) => {
-    const tournament = toTournament(row)
+    const tournament = toTournament({ ...row, bracket_json: null })
     const thirdPlace = tournament.config.thirdPlace ?? false
     return {
       tournament,

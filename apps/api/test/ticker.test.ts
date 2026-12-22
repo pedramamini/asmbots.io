@@ -179,21 +179,24 @@ describe('GET /api/ticker', () => {
     }
   })
 
-  it('answers from KV for 30 s, then reads the feed again', async () => {
+  it('answers from KV for 30 s, then serves that copy once more while it reads the feed again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-09-24T12:00:00.000Z'))
     const first = await ticker()
     expect(first.at).toBe('2026-09-24T12:00:00.000Z')
     const kept = await env.KV.getWithMetadata(TICKER_KEY, 'json')
-    expect(kept.value).toEqual({ at: Date.parse(first.at), ticker: first })
+    expect(kept.value).toEqual({ at: Date.parse(first.at), value: first })
 
     // A new challenge lands: the cache still answers until it is 30 s old.
     await event('e9', 'h-main', 'entered', 'v1', '2026-09-24T12:00:01.000Z').run()
     vi.setSystemTime(new Date(Date.parse(first.at) + TICKER_TTL_MS - 1))
     expect(await ticker()).toEqual(first)
     vi.setSystemTime(new Date(Date.parse(first.at) + TICKER_TTL_MS))
-    const fresh = await ticker()
-    expect(fresh.at).toBe('2026-09-24T12:00:30.000Z')
-    expect(fresh.hill?.event.id).toBe('e9')
+    expect(await ticker()).toEqual(first)
+    await vi.waitFor(async () => {
+      const fresh = await ticker()
+      expect(fresh.at).toBe('2026-09-24T12:00:30.000Z')
+      expect(fresh.hill?.event.id).toBe('e9')
+    })
   })
 })

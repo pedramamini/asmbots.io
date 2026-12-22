@@ -23,7 +23,7 @@ import {
   UpdatedBots,
   UserDetail,
 } from '@asmbots/protocol'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/env'
 import { BYTES_PUT_ATTEMPTS, PUBLIC_BOTS_KEY } from '../src/routes/bots'
 import { botBytesKey } from '../src/storage'
@@ -353,6 +353,25 @@ describe('the best first', () => {
     const ids = bots.map((b) => b.bot.botId)
     expect(ids.indexOf(placed.bot.id)).toBeLessThan(ids.indexOf(newer.bot.id))
     expect(bots.find((b) => b.bot.botId === placed.bot.id)?.best?.rank).toBe(2)
+  })
+
+  it('GET /api/bots reads a version from R2 once: its bytes never change, and who sees it does', async () => {
+    const { jar, saved } = await withBot('code-kept')
+    const read = async () => {
+      await env.KV.delete(PUBLIC_BOTS_KEY)
+      const { bots } = parse(PublicBotList, await (await send(new Jar(), '/api/bots')).json(), '')
+      return bots.find((b) => b.bot.botId === saved.bot.id)
+    }
+    const first = await read()
+    expect(first?.bytes).toBeTruthy()
+    const get = vi.spyOn(env.REPLAYS, 'get')
+    expect(await read()).toEqual(first)
+    expect(get).not.toHaveBeenCalledWith(botBytesKey(saved.version.bytesSha256))
+    get.mockRestore()
+    // Kept code lists no bot its owner has hidden.
+    const hide = { method: 'PATCH', body: { visibility: 'private' } }
+    expect((await send(jar, `/api/bots/${saved.bot.id}`, hide)).status).toBe(200)
+    expect(await read()).toBeUndefined()
   })
 
   it('GET /api/me/bots/arena: mine, every visibility, with bytes, the best first', async () => {

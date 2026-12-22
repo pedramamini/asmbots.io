@@ -35,6 +35,14 @@ export function botBytesKey(sha256: string): string {
   return `bots/${sha256}.bin`
 }
 
+/** The machine code a list of bots read last, by SHA-256, in KV: `public`, or an owner's id. */
+export function botCodeKey(list: string): string {
+  return `bots:code:${list}`
+}
+
+/** How long KV keeps `botCodeKey`, s: a day after the list last had a new version. */
+export const BOT_CODE_TTL_SECONDS = 86_400
+
 /** A replay's share card, as SVG, in KV, by the replay's key. */
 export function ogCacheKey(key: string): string {
   return `og:${key}`

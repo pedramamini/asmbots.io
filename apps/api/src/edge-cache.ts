@@ -41,6 +41,8 @@ export async function edgeCached(
       const stored = Date.parse(kept.headers.get('Date') ?? '')
       const age = Number.isNaN(stored) ? 0 : Math.max(0, Math.floor((Date.now() - stored) / 1000))
       hit.headers.set('Age', String(age))
+      // The zone's Browser Cache TTL rewrites a kept answer's to 4 hours; a browser keeps it `seconds`.
+      hit.headers.set('Cache-Control', `public, max-age=${seconds}`)
       return hit
     }
   }

@@ -60,7 +60,7 @@ import { errorResponse } from '../middleware'
 import { botCard } from '../og/bot'
 import { type CardFormat, cardHost, LIVE_CARD_AGE, sendCard } from '../og/send'
 import { idParam, wholeParam } from '../params'
-import { botBytesKey } from '../storage'
+import { BOT_CODE_TTL_SECONDS, botBytesKey, botCodeKey } from '../storage'
 import { viewerId } from '../viewer'
 
 /** The bot `id`, when the reader may see it: a private bot is its owner's, and 404 to others. */
@@ -412,7 +412,7 @@ export function publicBotsOf(env: Env, now: number): Promise<PublicBotList> {
       listPublicBots(env.DB, MAX_PUBLIC_BOTS),
       listPublicBests(env.DB),
     ])
-    return { bots: await withBytes(env, rows, bests) }
+    return { bots: await withBytes(env, rows, bests, 'public') }
   })
 }
 
@@ -425,43 +425,76 @@ export async function ownBotsOf(env: Env, ownerId: string): Promise<OwnBotList> 
     listOwnBots(env.DB, ownerId),
     listPublicBests(env.DB, ownerId),
   ])
-  return { bots: await withBytes(env, rows, bests) }
+  return { bots: await withBytes(env, rows, bests, ownerId) }
 }
 
 /**
- * The listed bots of `rows`, in order: each with its machine code from R2, its best hill place,
- * and its visibility. A bot whose bytes R2 does not have is left out.
+ * The machine code of `rows`, base64, by its SHA-256. A hash names its bytes for good, so what the
+ * list `list` read last is kept in KV (`botCodeKey`) and only a new version is read from R2: one
+ * R2 read a bot, a few at a time, was most of the seconds a list took. The server's alone: who may
+ * see a bot is `rows`, read from the database each time.
+ */
+async function codeOf(
+  env: Env,
+  rows: readonly PublicBotRow[],
+  list: string,
+): Promise<ReadonlyMap<string, string>> {
+  const key = botCodeKey(list)
+  const kept = (await env.KV.get<Record<string, string>>(key, 'json')) ?? {}
+  const code = new Map<string, string>()
+  let read = false
+  await Promise.all(
+    [...new Set(rows.map((row) => row.bytes_sha256))].map(async (sha256) => {
+      const known = kept[sha256]
+      if (known !== undefined) return void code.set(sha256, known)
+      const object = await env.REPLAYS.get(botBytesKey(sha256))
+      if (object === null) return
+      code.set(sha256, toBase64(new Uint8Array(await object.arrayBuffer())))
+      read = true
+    }),
+  )
+  if (read) {
+    await env.KV.put(key, JSON.stringify(Object.fromEntries(code)), {
+      expirationTtl: BOT_CODE_TTL_SECONDS,
+    })
+  }
+  return code
+}
+
+/**
+ * The listed bots of `rows`, in order: each with its machine code (`codeOf`, which keeps it as
+ * `list`), its best hill place, and its visibility. A bot whose bytes R2 does not have is left out.
  */
 async function withBytes(
   env: Env,
   rows: readonly PublicBotRow[],
   bests: ReadonlyMap<string, PublicBestRow>,
+  list: string,
 ): Promise<PublicBot[]> {
-  const listed = await Promise.all(
-    rows.map(async (row): Promise<PublicBot | null> => {
-      const object = await env.REPLAYS.get(botBytesKey(row.bytes_sha256))
-      if (object === null) return null
-      const best = bests.get(row.bot_id)
-      return {
-        bot: toBotLabel(row),
-        strategy: row.strategy,
-        bytes: toBase64(new Uint8Array(await object.arrayBuffer())),
-        updatedAt: row.updated_at,
-        best:
-          best === undefined
-            ? null
-            : {
-                hill: { slug: best.hill_slug, name: best.hill_name },
-                rank: best.rank,
-                rating: best.rating,
-                wins: best.wins,
-                ties: best.ties,
-                losses: best.losses,
-              },
-        visibility: row.visibility,
-      }
-    }),
-  )
+  const code = await codeOf(env, rows, list)
+  const listed = rows.map((row): PublicBot | null => {
+    const bytes = code.get(row.bytes_sha256)
+    if (bytes === undefined) return null
+    const best = bests.get(row.bot_id)
+    return {
+      bot: toBotLabel(row),
+      strategy: row.strategy,
+      bytes,
+      updatedAt: row.updated_at,
+      best:
+        best === undefined
+          ? null
+          : {
+              hill: { slug: best.hill_slug, name: best.hill_name },
+              rank: best.rank,
+              rating: best.rating,
+              wins: best.wins,
+              ties: best.ties,
+              losses: best.losses,
+            },
+      visibility: row.visibility,
+    }
+  })
   return listed.filter((bot) => bot !== null)
 }
 
