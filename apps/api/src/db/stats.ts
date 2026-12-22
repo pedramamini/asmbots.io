@@ -1,8 +1,9 @@
 /**
  * The site in numbers (`GET /api/stats`, PRODUCT_SPEC §12): counts, a row per day, each hill, and
  * the records, read in one D1 batch. Deaths, cycles and the kill records come from `match_stats`,
- * one row a match summed from the rounds its result keeps (`MatchOutcome.rounds`); a match stored
- * without them counts its matches and rounds only.
+ * one row a match summed from the rounds its result keeps (`MatchOutcome.rounds`) by triggers as
+ * the match is stored (migration 0019); a match stored without them counts its matches and rounds
+ * only.
  */
 import type {
   BotLabel,
@@ -15,32 +16,6 @@ import type {
 } from '@asmbots/protocol'
 import { anonymize } from '../hill-privacy'
 import { listBotLabels } from './queries'
-
-/**
- * Adds the `match_stats` row of each finished match that has none: its deaths, survivals and
- * cycles, and for a duel its round with one bot alive that ended first and last, with the entrant
- * that won it (`died * 2 + winner` keeps the winner with the minimum). Migration 0016 filled the
- * rows of the matches before it, so a read summarizes only the matches finished since the last.
- */
-const SUMMARIZE = `INSERT OR IGNORE INTO match_stats (match_id, day, deaths, survivals, cycles,
-    fastest_kill, fastest_winner, longest_kill, longest_winner)
-  SELECT match_id, day, COALESCE(SUM(deaths), 0), COALESCE(SUM(survivors), 0),
-      COALESCE(SUM(cycles), 0),
-      MIN(died * 2 + winner) / 2, MIN(died * 2 + winner) % 2,
-      MAX(cycles * 2 + winner) / 2, MAX(cycles * 2 + winner) % 2
-    FROM (SELECT *, json_extract(round, '$.survival[' || (1 - winner) || ']') AS died
-      FROM (SELECT m.id AS match_id, substr(m.finished_at, 1, 10) AS day, x.value AS round,
-          json_array_length(x.value, '$.order') - json_array_length(x.value, '$.survivors')
-            AS deaths,
-          json_array_length(x.value, '$.survivors') AS survivors,
-          json_extract(x.value, '$.durationCycles') AS cycles,
-          CASE WHEN json_array_length(m.participants_json) = 2
-            AND json_array_length(x.value, '$.survivors') = 1
-            THEN json_extract(x.value, '$.survivors[0]') END AS winner
-        FROM matches m LEFT JOIN json_each(m.result_json, '$.rounds') x
-        WHERE m.result_json IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM match_stats s WHERE s.match_id = m.id)))
-    GROUP BY match_id`
 
 /** A duel's record round (`kind` fastest or longest): the match, who won, and the record. */
 const kills = (kind: 'fastest' | 'longest') =>
@@ -124,7 +99,6 @@ const emptyDay = (day: string): StatsDay => ({
 /** The site in numbers as of `now`. */
 export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStats> {
   const [
-    ,
     totals,
     roundTotals,
     sizes,
@@ -137,7 +111,6 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     longest,
     most,
   ] = await db.batch<Record<string, unknown>>([
-    db.prepare(SUMMARIZE),
     db.prepare(
       `SELECT
            (SELECT MIN(created_at) FROM users) AS since,

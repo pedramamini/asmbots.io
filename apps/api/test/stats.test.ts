@@ -240,6 +240,26 @@ describe('GET /api/stats', () => {
     expect(n).toBe(0)
   })
 
+  it('sums a match stored without its rounds again once its result is rewritten', async () => {
+    const before = await stats()
+    await env.KV.delete(STATS_KEY)
+    const m4 = (await env.DB.prepare("SELECT result_json FROM matches WHERE id = 'm4'").first<{
+      result_json: string
+    }>()) ?? { result_json: '' }
+    // m4's rounds, backfilled: the dwarf kills the imp at cycle 300 in round 0, both live round 1.
+    await env.DB.prepare("UPDATE matches SET result_json = ? WHERE id = 'm4'")
+      .bind(result([round(0, [0], [301, 300], 301), round(1, [0, 1], [50, 50], 50)]))
+      .run()
+    const after = await stats()
+    expect(after.deaths).toBe(before.deaths + 1)
+    expect(after.cycles).toBe(before.cycles + 351)
+    await env.DB.prepare("UPDATE matches SET result_json = ? WHERE id = 'm4'")
+      .bind(m4.result_json)
+      .run()
+    await env.KV.delete(STATS_KEY)
+    expect((await stats()).cycles).toBe(before.cycles)
+  })
+
   it('answers from KV for 5 minutes, then serves that copy while it reads again once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'))
