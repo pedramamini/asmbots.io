@@ -124,9 +124,7 @@ test('submits a dwarf to tiny, watches it fight the hill, and finds it on the bo
   expect(errors).toEqual([])
 })
 
-test("two spectators hear a submission's match start, and the second checks it", async ({
-  browser,
-}) => {
+test("two spectators hear a submission's progress, and no match's code", async ({ browser }) => {
   test.setTimeout(120_000)
   const run = Date.now().toString(36)
   const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL: WORKER })))
@@ -147,16 +145,16 @@ test("two spectators hear a submission's match start, and the second checks it",
 
   await signIn(submitter, 'main', `e2e-${run}-l`)
   await keepDwarf(submitter, `dwarf-${run}-live`)
-  const id = await submitTo(submitter, 'main', /the server fights it against \d+ entries/)
+  await submitTo(submitter, 'main', /the server fights it against \d+ entries/)
 
-  // The room tells both of the submission's matches as they start, and each runs one.
+  // The room tells both how far the challenge is; a hill's matches are sealed, so no arena runs
+  // them (PRODUCT_SPEC §5).
   for (const page of [submitter, spectator]) {
     await expect(live(page).locator('[data-live="true"]')).toBeVisible()
-    await expect(live(page).locator(`[data-live-match^="${id}-"]`)).toBeVisible()
+    await expect(live(page)).toContainText('a challenge is running')
+    await expect(live(page)).toContainText('hill matches are sealed')
+    await expect(live(page).locator('[data-live-match]')).toHaveCount(0)
   }
-  // The spectator's own run of a match, checked against the server's result hashes.
-  await expect(live(spectator).locator('[data-check="verified"]')).toBeVisible({ timeout: 60_000 })
-  await expect(live(spectator).locator('[data-check="mismatch"]')).toHaveCount(0)
   expect(errors).toEqual([[], []])
   await Promise.all(contexts.map((c) => c.close()))
 })
