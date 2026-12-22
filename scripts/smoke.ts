@@ -66,17 +66,39 @@ async function smoke() {
       throw new Error('No standings')
   })
 
-  // 6. A published match: its replay, and its verification inputs (read-only)
+  // 6. A published match, as a stranger reads it (read-only). The hill is anonymous and its code
+  // sealed (PRODUCT_SPEC §5): no player named, and a match with a player's bot gives a stranger no
+  // replay key and no inputs; a match of the house's bots alone is anyone's.
   let match: { id: string; replayKey: string | null } | undefined
-  await test('Main hill has a finished match', async () => {
+  let players = false
+  await test('Main hill has a finished match, its players anonymous', async () => {
     const res = await fetch(`${baseUrl}/api/hills/main/matches?limit=1`)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const body = (await res.json()) as { matches?: { match: typeof match }[] }
-    match = body.matches?.[0]?.match
-    if (!match?.replayKey) throw new Error('No finished match with a replay')
+    const body = (await res.json()) as {
+      matches?: {
+        match: { id: string; replayKey: string | null }
+        bots: ({ owner: string } | null)[]
+      }[]
+    }
+    const first = body.matches?.[0]
+    if (first === undefined) throw new Error('No finished match')
+    match = first.match
+    const owners = first.bots.map((b) => b?.owner ?? 'anonymous')
+    const named = owners.filter((o) => o !== 'anonymous' && o !== 'system')
+    if (named.length > 0) throw new Error(`The hill names ${named.join(', ')}`)
+    players = owners.includes('anonymous')
+    if (players && match.replayKey !== null) throw new Error('A stranger got a sealed replay key')
   })
 
-  if (match?.replayKey) {
+  if (match !== undefined && players) {
+    const { id } = match
+    await test(`GET /api/matches/${id}/verify is sealed to a stranger`, async () => {
+      const res = await fetch(`${baseUrl}/api/matches/${id}/verify`)
+      const text = await res.text()
+      if (res.status !== 403) throw new Error(`HTTP ${res.status}, not 403`)
+      if (text.includes('"bytes"')) throw new Error('The answer carries bytes')
+    })
+  } else if (match?.replayKey) {
     const { id, replayKey } = match
     await test(`GET /api/replays/${replayKey.slice(0, 12)}… fetches the replay`, async () => {
       const res = await fetch(`${baseUrl}/api/replays/${replayKey}`)
