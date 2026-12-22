@@ -13,6 +13,7 @@ import type {
   StatsHill,
   StatsRecord,
 } from '@asmbots/protocol'
+import { anonymize } from '../hill-privacy'
 import { listBotLabels } from './queries'
 
 /**
@@ -236,13 +237,15 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     const ids = duelIds(kill)
     const bot = labels.get(ids[kill.winner] ?? '')
     if (bot === undefined) return null
-    return {
+    const record = {
       bot,
       other: labels.get(ids[1 - kill.winner] ?? '') ?? null,
       value: kill.value,
       hill: kill.hill_id === null ? null : (hillOf.get(kill.hill_id) ?? null),
       replayKey: kill.replay_key,
     } satisfies StatsRecord
+    // A hill record names no player, and its replay is sealed (`hill-privacy.ts`).
+    return kill.hill_id === null ? record : { ...anonymize(record, null), replayKey: null }
   }
 
   const days = new Map<string, StatsDay>()
@@ -297,7 +300,7 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
         matches: h.matches,
         challenges: h.challenges,
         crowns: h.crowns,
-        king: label(h.king_id),
+        king: anonymize(label(h.king_id), null),
         reign: h.king_id === null ? null : (h.reign ?? 0),
       }
     }),
@@ -308,7 +311,7 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
         reigning === undefined || label(reigning.king_id) === null
           ? null
           : {
-              bot: label(reigning.king_id) as BotLabel,
+              bot: anonymize(label(reigning.king_id) as BotLabel, null),
               other: null,
               value: reigning.reign ?? 0,
               hill: { slug: reigning.slug, name: reigning.name },

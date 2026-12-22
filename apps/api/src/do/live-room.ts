@@ -10,6 +10,7 @@ import {
   parseLiveRoomName,
 } from '@asmbots/protocol'
 import type { Env } from '../env'
+import { sealHillEvents } from '../hill-privacy'
 import { log } from '../middleware'
 
 /** The events a room keeps for a spectator who joins late. */
@@ -86,7 +87,8 @@ export class LiveRoom extends DurableObject<Env> {
     const opening: LiveMessage[] = [
       { type: 'hello', protocol: LIVE_PROTOCOL, room, now },
       { type: 'spectators', count: this.open().length },
-      ...(this.kept ?? []),
+      // A hill room's backlog from before `sealHillEvents` may hold a match's machine code.
+      ...(room.kind === 'hill' ? sealHillEvents(this.kept ?? []) : (this.kept ?? [])),
     ]
     for (const message of opening) server.send(JSON.stringify(message))
     await this.countLater()

@@ -2,6 +2,7 @@ import { TICKER_TTL_MS, type Ticker } from '@asmbots/protocol'
 import { Hono } from 'hono'
 import { latestHillChallenge, tickerChampionships } from '../db/queries'
 import type { AppEnv, Env } from '../env'
+import { anonymize } from '../hill-privacy'
 import { countSpectators, openableRooms } from '../rooms'
 
 /** Where KV keeps the ticker's feed. */
@@ -29,7 +30,8 @@ export async function readTicker(env: Env, now: Date): Promise<Ticker> {
   const counts = await countSpectators(env, rooms)
   return {
     at: now.toISOString(),
-    hill,
+    // The ticker is every reader's: the hill names no player (`hill-privacy.ts`).
+    hill: anonymize(hill, null),
     lastChampionship: championships.last,
     nextChampionship: championships.next,
     spectators: counts.reduce((sum, room) => sum + room.spectators, 0),

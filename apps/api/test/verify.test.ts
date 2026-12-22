@@ -19,7 +19,7 @@ import { type MatchResult, runMatch } from '@asmbots/tourney'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { applySeed, buildSeed, type SeedHill } from '../src/db/seed'
 import { runnerOf } from '../src/do/runner'
-import { errorOf, send } from './fake-auth'
+import { errorOf, me, send, signIn } from './fake-auth'
 import { Jar } from './jar'
 
 const SPIN = '%name "Spin"\n%author "ASM Bots"\nstart: jmp $\n'
@@ -70,8 +70,8 @@ beforeAll(async () => {
   )
 })
 
-async function verify(id: string): Promise<MatchVerification> {
-  const res = await send(new Jar(), `/api/matches/${encodeURIComponent(id)}/verify`)
+async function verify(id: string, jar = new Jar()): Promise<MatchVerification> {
+  const res = await send(jar, `/api/matches/${encodeURIComponent(id)}/verify`)
   expect(res.status).toBe(200)
   return parse(MatchVerification, await res.json(), 'the verification')
 }
@@ -131,12 +131,14 @@ describe('GET /api/matches/:id/verify', () => {
   })
 
   it("gives a Runner's match its stored key, and each round's hash to check", async () => {
+    const tester = new Jar()
+    await signIn(tester, 'tester')
+    const u1 = (await me(tester)).user.id
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO users (id, handle) VALUES ('u1', 'tester')"),
       env.DB.prepare(
         `INSERT INTO bots (id, owner_id, slug, name, visibility)
-         SELECT 'mine', 'u1', 'mine', 'Mine', 'private'`,
-      ),
+         SELECT 'mine', ?, 'mine', 'Mine', 'private'`,
+      ).bind(u1),
       // Loop's bytes under a private bot of the tester's: already in R2.
       env.DB.prepare(
         `INSERT INTO bot_versions (id, bot_id, version, source, bytes_sha256, size, isa)
@@ -145,8 +147,8 @@ describe('GET /api/matches/:id/verify', () => {
       ),
       env.DB.prepare(
         `INSERT INTO hill_submissions (id, hill_id, bot_version_id, user_id)
-         VALUES ('s1', 'hill-duel', 'mine-v1', 'u1')`,
-      ),
+         VALUES ('s1', 'hill-duel', 'mine-v1', ?)`,
+      ).bind(u1),
     ])
     const job: HillJob = { kind: 'hill', hill: 'duel', submissionId: 's1', botVersionId: 'mine-v1' }
     const runner = runnerOf(env, job)
@@ -159,13 +161,18 @@ describe('GET /api/matches/:id/verify', () => {
       "SELECT id FROM matches WHERE id LIKE 's1-%' ORDER BY id",
     ).all<{ id: string }>()
     expect(played.results.length).toBeGreaterThan(0)
-    const answer = await verify(played.results[0]?.id as string)
+    const id = played.results[0]?.id as string
+    // A hill match's bytes go to an owner of every player bot in it alone (`hill-privacy.ts`).
+    const stranger = await send(new Jar(), `/api/matches/${encodeURIComponent(id)}/verify`)
+    expect(stranger.status).toBe(403)
+    expect(await stranger.text()).not.toMatch(/"bytes"/)
+    const answer = await verify(id, tester)
     const { match, inputs } = answer
     const outcome = match.result as MatchOutcome
     expect(match.key).not.toBeNull()
     expect(inputs.key).toBe(match.key)
     expect(inputs.participants[0]).toBe('mine-v1')
-    // A private bot's bytes: public once its match is, as in its replay; its name as it fought.
+    // The owner's private bot and the house's roster bot: its name as it fought.
     expect(inputs.bots[0]?.name).toBe('Mine')
     const run = rerun(answer)
     expect(run.key).toBe(match.key)

@@ -322,7 +322,14 @@ describe('POST /api/hills/:slug/submit', () => {
     const board = seededHill(3).entries.map((e) => e.id)
     const started = await detail('full', submissionId)
     expect(started.submission).toMatchObject({ status: 'running', score: null, rank: null })
-    expect(started.bot).toMatchObject({ versionId: version.id, name: 'Loop', owner: 'climber' })
+    // A hill names no player to a stranger (`hill-privacy.ts`), and the owner sees their own.
+    expect(started.bot).toMatchObject({ versionId: version.id, name: 'Loop', owner: 'anonymous' })
+    const mine = parse(
+      SubmissionDetail,
+      await (await send(jar, `/api/hills/full/submissions/${submissionId}`)).json(),
+      'my submission',
+    )
+    expect(mine.bot).toMatchObject({ versionId: version.id, owner: 'climber' })
     expect(started.progress).toMatchObject({ done: 0, of: 3 })
     expect(started.progress?.next?.map((b) => b?.versionId)).toEqual([version.id, board[0]])
     expect([started.matches, started.events]).toEqual([[], []])

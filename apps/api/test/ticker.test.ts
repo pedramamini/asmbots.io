@@ -129,7 +129,7 @@ describe('GET /api/ticker', () => {
         slug: 'imp',
         name: 'Imp',
         version: 1,
-        owner: 'pedram',
+        owner: 'anonymous',
         author: null,
       },
     })

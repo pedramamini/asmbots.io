@@ -8,6 +8,7 @@
  * does not change as the app starts. Every URL is on `SITE_URL`.
  */
 import {
+  ANONYMOUS_HANDLE,
   BRAND,
   DELETED_HANDLE,
   decodeShare,
@@ -31,6 +32,7 @@ import {
   listTournamentEntrants,
 } from '../db/queries'
 import type { AppEnv } from '../env'
+import { anonymize } from '../hill-privacy'
 import { log } from '../middleware'
 import { bestPlacement } from '../og/bot'
 import { clip, count, plural } from '../og/card'
@@ -239,12 +241,12 @@ const botFound: Lookup = async (c, id) => {
 const hillFound: Lookup = async (c, slug) => {
   const hill = await getHillBySlug(c.env.DB, slug)
   if (hill === null) return null
-  const standings = await listHillStandings(c.env.DB, hill.id)
+  const standings = anonymize(await listHillStandings(c.env.DB, hill.id), null)
   const king = standings[0]
   const holds =
     king === undefined
       ? 'No entrants yet: submit a bot.'
-      : `King: ${king.bot.name} by ${king.bot.owner}, score ${count(king.entry.score)}.`
+      : `King: ${king.bot.name}${king.bot.owner === ANONYMOUS_HANDLE ? '' : ` by ${king.bot.owner}`}, score ${count(king.entry.score)}.`
   return {
     cardTitle: `the ${hill.name} hill`,
     description: `${hill.description} ${standings.length} of ${plural(hill.size, 'place')} taken. ${holds}`,

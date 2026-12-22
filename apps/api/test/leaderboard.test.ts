@@ -134,11 +134,13 @@ describe('GET /api/leaderboard', () => {
 
   it("counts public bots for the bot numbers, and every living bot's matches", async () => {
     const [ada, bob] = (await board()).users
+    // Ada's one bot holds the main hill's crown, so it is private (migration 0018): in no bot
+    // number, while its matches count.
     expect(ada).toMatchObject({
-      bots: 1,
-      versions: 1,
-      biggest: 8,
-      smallest: 8,
+      bots: 0,
+      versions: 0,
+      biggest: null,
+      smallest: null,
       matches: 2,
       wins: 1,
       losses: 1,
@@ -173,14 +175,11 @@ describe('GET /api/leaderboard', () => {
     const ids = (row: typeof ada) => row?.badges.map((b) => b.id) ?? []
     expect(ids(ada)).toEqual(
       expect.arrayContaining([
-        'atom',
         'top-gun',
         'reaper',
         'quickdraw',
         'long-live',
         'warlord',
-        'hello-world',
-        'one-liner',
         'first-blood',
         'flawless',
         'giant-killer',
@@ -191,6 +190,9 @@ describe('GET /api/leaderboard', () => {
       ]),
     )
     expect(ada?.badges.find((b) => b.id === 'quickdraw')?.value).toBe(33)
+    // A crowned bot is private: no badge that counts public bots.
+    expect(ids(ada)).not.toEqual(expect.arrayContaining(['atom']))
+    expect(ids(ada)).not.toContain('one-liner')
     expect(ids(bob)).toEqual(
       expect.arrayContaining([
         'heavy-metal',
@@ -202,8 +204,9 @@ describe('GET /api/leaderboard', () => {
       ]),
     )
     expect(ids(bob)).not.toContain('king')
-    // Both have 1 bot: the fleet admiral is both. Cyd has nothing but day one.
-    expect(ids(ada)).toContain('fleet')
+    // Bob's 1 public bot is the most: the fleet admiral (Ada's crowned bot is private). Cyd has
+    // nothing but day one.
+    expect(ids(ada)).not.toContain('fleet')
     expect(ids(bob)).toContain('fleet')
     expect(ids(cyd)).toEqual(['day-one'])
   })

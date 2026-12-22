@@ -1,9 +1,10 @@
 /**
  * The hill's best bots as the AI mode reads them: a line each for the top entries, and the source
- * of the public ones near the top. A private or unlisted bot's source is its owner's alone, so the
- * model sees only its name, size, record, and `%strategy` line.
+ * of the house's roster bots near the top. The hill is anonymous and its code sealed
+ * (`hill-privacy.ts`): a player's bot is `anonymous`, and the model sees only its name, size,
+ * record, and `%strategy` line, whatever its visibility.
  */
-import type { Hill } from '@asmbots/protocol'
+import { ANONYMOUS_HANDLE, type Hill, HOUSE_HANDLE } from '@asmbots/protocol'
 
 /** The entries the competitors block lists. */
 export const LISTED = 10
@@ -26,7 +27,7 @@ export interface Competitor {
   readonly wins: number
   readonly ties: number
   readonly losses: number
-  /** The source, when the bot is public; null when it is private, unlisted, or deleted. */
+  /** The source, for a roster bot of the house's; null for a player's bot. */
   readonly source: string | null
 }
 
@@ -42,8 +43,10 @@ interface CompetitorRow {
   source: string | null
 }
 
-const COMPETITORS_SQL = `SELECT e.rank, b.name, u.handle, v.size, v.strategy, e.wins, e.ties, e.losses,
-  CASE WHEN b.visibility = 'public' AND b.deleted_at IS NULL THEN v.source END AS source
+const COMPETITORS_SQL = `SELECT e.rank, b.name,
+  CASE WHEN u.handle = '${HOUSE_HANDLE}' THEN u.handle ELSE '${ANONYMOUS_HANDLE}' END AS handle,
+  v.size, v.strategy, e.wins, e.ties, e.losses,
+  CASE WHEN u.handle = '${HOUSE_HANDLE}' AND b.deleted_at IS NULL THEN v.source END AS source
   FROM hill_entries e
   JOIN bot_versions v ON v.id = e.bot_version_id
   JOIN bots b ON b.id = v.bot_id
@@ -68,13 +71,13 @@ export function competitorLine(c: Competitor): string {
 
 /** A competitor's source as the model reads it, or why there is none. */
 export function competitorSource(c: Competitor): string {
-  if (c.source === null) return `(${c.name} is not public: its source is its owner's alone)`
+  if (c.source === null) return `(${c.name} is a player's bot: its source is its owner's alone)`
   const cut = c.source.length > MAX_COMPETITOR_SOURCE
   const text = cut ? c.source.slice(0, MAX_COMPETITOR_SOURCE) : c.source
   return `\`\`\`asm\n${text}${cut ? '\n; ... cut here' : ''}\n\`\`\``
 }
 
-/** The competitors block: the hill's rules, its best bots, and the source of the top public ones. */
+/** The competitors block: the hill's rules, its best bots, and the source of the top roster ones. */
 export function competitorsBlock(hill: Hill, competitors: readonly Competitor[]): string {
   const floor = hill.config.minBotBytes ?? 1
   const head = [

@@ -16,6 +16,7 @@ import {
   type RunnerStatus,
   statusOf,
 } from '../runner/job'
+import { sealHillEvents } from '../hill-privacy'
 import { liveMatch, playHead } from '../runner/play'
 import {
   advanceBracket,
@@ -153,7 +154,8 @@ export class Runner extends DurableObject<Env> {
     const bots = await this.bots()
     const spec = state.queue[0]
     if (spec === undefined) return this.settle(state, bots)
-    if (state.partial === null) {
+    // A hill's room gets no match's inputs (`sealHillEvents`): no need to read them.
+    if (state.partial === null && state.format !== 'hill') {
       const match = await liveMatch(state, bots, spec)
       await this.publish(state, [{ type: 'matchStarted', job: state.id, match }])
     }
@@ -287,7 +289,9 @@ export class Runner extends DurableObject<Env> {
   private async publish(state: JobState, messages: LiveEvent[]): Promise<void> {
     try {
       const room = this.env.LIVE_ROOM.get(this.env.LIVE_ROOM.idFromName(state.room))
-      await room.publish(messages)
+      // A hill's room is anyone's: it gets no bot's machine code (`hill-privacy.ts`).
+      const sent = state.format === 'hill' ? sealHillEvents(messages) : messages
+      if (sent.length > 0) await room.publish(sent)
     } catch (error) {
       log('warn', 'runner.publish', { job: state.id, room: state.room, error: messageOf(error) })
     }

@@ -225,15 +225,23 @@ async function createBot(c: Context<AppEnv>): Promise<Response> {
   return c.json(saved, 201)
 }
 
-/** `PATCH /api/bots/:id` `{ name?, visibility? }`: the owner renames the bot or shows it. */
+/**
+ * `PATCH /api/bots/:id` `{ name?, visibility? }`: the owner renames the bot or shows it. A bot that
+ * holds a hill's crown stays private (migration 0018): the visibility asked for is kept for when it
+ * loses its last crown, and the answer says private.
+ */
 async function updateBot(c: Context<AppEnv>): Promise<Response> {
   const bot = await ownBot(c, c.req.param('id') ?? '')
   const { name, visibility } = parse(UpdateBot, await jsonBody(c), 'the request')
   const [updated] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE bots SET name = COALESCE(?, name), visibility = COALESCE(?, visibility),
+      `UPDATE bots SET name = COALESCE(?1, name),
+         visibility = CASE WHEN crown_visibility IS NULL THEN COALESCE(?2, visibility)
+           ELSE visibility END,
+         crown_visibility = CASE WHEN crown_visibility IS NULL THEN NULL
+           ELSE COALESCE(?2, crown_visibility) END,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE id = ? RETURNING *`,
+       WHERE id = ?3 RETURNING *`,
     ).bind(name ?? null, visibility ?? null, bot.id),
     auditInsert(c.env.DB, userId(c), 'bot.update', bot.id),
   ])

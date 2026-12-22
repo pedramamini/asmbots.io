@@ -193,10 +193,11 @@ describe('GET /api/stats', () => {
 
   it('keeps the records', async () => {
     const { records } = await stats()
+    // Set on a hill: its replay is sealed (`hill-privacy.ts`), so no key.
     expect(records.fastestKill).toMatchObject({
       value: 40,
       hill: { slug: 'main' },
-      replayKey: 'a1'.repeat(32),
+      replayKey: null,
     })
     expect(records.fastestKill?.bot.slug).toBe('dwarf')
     expect(records.fastestKill?.other?.slug).toBe('imp')

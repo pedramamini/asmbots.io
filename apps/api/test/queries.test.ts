@@ -100,6 +100,7 @@ describe('the schema', () => {
       'matches_b_version',
       'matches_hill_finished',
       'matches_key',
+      'matches_replay_key',
       'matches_tournament',
       'password_credentials_verified_email',
       'tournament_entries_user',
@@ -129,10 +130,14 @@ describe('query helpers', () => {
   })
 
   it('reads bots, public only for strangers, newest change first', async () => {
-    expect(await getBot(env.DB, 'b1')).toMatchObject({ slug: 'imp', visibility: 'public' })
+    // b1 holds the main hill's crown (v2 at rank 1): private while it does, its owner's choice
+    // kept for after (migration 0018).
+    expect(await getBot(env.DB, 'b1')).toMatchObject({ slug: 'imp', visibility: 'private' })
+    const kept = await env.DB.prepare("SELECT crown_visibility FROM bots WHERE id = 'b1'").first()
+    expect(kept).toEqual({ crown_visibility: 'public' })
     expect(await getBot(env.DB, 'nope')).toBeNull()
     expect((await listBotsByOwner(env.DB, 'u1', false)).map((b) => b.id)).toEqual(['b2', 'b1'])
-    expect((await listBotsByOwner(env.DB, 'u1', true)).map((b) => b.id)).toEqual(['b1'])
+    expect((await listBotsByOwner(env.DB, 'u1', true)).map((b) => b.id)).toEqual([])
   })
 
   it('shows a version source only when asked', async () => {

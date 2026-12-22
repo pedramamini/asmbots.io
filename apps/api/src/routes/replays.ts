@@ -3,11 +3,13 @@ import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { jsonBody, limitBody } from '../body'
 import type { AppEnv } from '../env'
+import { replayAccess, SEALED_REPLAY } from '../hill-privacy'
 import { finalOwners, replayCard } from '../og/replay'
 import { CARD_TTL, type CardFormat, cardHost, sendCard } from '../og/send'
 import { keyParam } from '../params'
 import { getReplay, IMMUTABLE, ogCacheKey, replayObjectKey } from '../storage'
 import { checkResult, checkWork, verifyReplay } from '../verify'
+import { viewerId } from '../viewer'
 
 /**
  * The share card of the path's replay (`og/replay.ts`), as SVG, from KV for a day: drawing it runs
@@ -31,6 +33,8 @@ const card = (format: CardFormat) => async (c: Context<AppEnv>) =>
 /**
  * `GET /api/replays/:key`: the protocol `Replay` stored under its `replayKey`, as stored (the
  * write checked it). The key names its content, so the response never changes: a year's cache.
+ * A hill match's replay holds its bots' machine code, so it goes only to a reader who owns every
+ * player bot in it (`hill-privacy.ts`), kept by their browser alone; anyone else gets a 403.
  * `POST /api/replays` `{ replay }`: checks the replay by running its match again (at most 16
  * bots, 10 rounds, and 200,000 cycles a round, else 413; a result that differs is a 422), stores
  * it, and answers `{ key, url }`: 201 when new, 200 when the server had it.
@@ -40,12 +44,14 @@ const card = (format: CardFormat) => async (c: Context<AppEnv>) =>
 export const replays = new Hono<AppEnv>()
   .get('/:key', async (c) => {
     const key = keyParam(c.req.param('key'), 'the replay key')
+    const access = await replayAccess(c.env.DB, key, viewerId(c))
+    if (access === 'sealed') throw new HTTPException(403, { message: SEALED_REPLAY })
     const object = await c.env.REPLAYS.get(replayObjectKey(key))
     if (object === null) throw new HTTPException(404, { message: `no replay ${key}` })
     return new Response(object.body, {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': IMMUTABLE,
+        'Cache-Control': access === 'open' ? IMMUTABLE : 'private, max-age=3600',
         ETag: `"${key}"`,
       },
     })

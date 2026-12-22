@@ -41,6 +41,7 @@ import {
 import { runnerOf } from '../do/runner'
 import { edgeCached, HILLS_CACHE_SECONDS } from '../edge-cache'
 import type { AppEnv, Env } from '../env'
+import { anonymize, sealMatches, viewerOf } from '../hill-privacy'
 import { errorResponse, log } from '../middleware'
 import { hillCard } from '../og/hill'
 import { type CardFormat, cardHost, LIVE_CARD_AGE, sendCard } from '../og/send'
@@ -58,7 +59,7 @@ async function hillOf(c: Context<AppEnv>): Promise<Hill> {
 /** The path's hill's share card in `format`, its standings as they are now. */
 const card = (format: CardFormat) => async (c: Context<AppEnv>) => {
   const hill = await hillOf(c)
-  const standings = await listHillStandings(c.env.DB, hill.id)
+  const standings = anonymize(await listHillStandings(c.env.DB, hill.id), null)
   return sendCard(c, hillCard(hill, standings, cardHost(c.env)), format, LIVE_CARD_AGE)
 }
 
@@ -271,6 +272,7 @@ async function submission(c: Context<AppEnv>): Promise<Response> {
     ...(job?.next ?? []),
   ])
   const label = (versionId: string) => labels.get(versionId) ?? null
+  const viewer = await viewerOf(c)
   const progress: SubmissionProgress | null = job && {
     done: job.done,
     of: job.of,
@@ -280,13 +282,33 @@ async function submission(c: Context<AppEnv>): Promise<Response> {
     submission: toHillSubmission(row),
     bot: label(row.bot_version_id),
     progress,
-    matches: matches.map((match): MatchSummary => ({ match, bots: match.participants.map(label) })),
+    matches: sealMatches(
+      matches.map((match): MatchSummary => ({ match, bots: match.participants.map(label) })),
+      viewer,
+    ),
     events,
   }
-  return c.json(detail)
+  return c.json(anonymize(detail, viewer))
 }
 
 /**
+ * A hill read cached at the edge (`edgeCached`) with no player named, every reader's copy; a
+ * signed-in reader's own bots named in it after, and that answer kept by their browser alone.
+ */
+async function hillCached(c: Context<AppEnv>, read: () => Promise<object>): Promise<Response> {
+  const shared = await edgeCached(c, HILLS_CACHE_SECONDS, async () =>
+    c.json(anonymize(await read(), null)),
+  )
+  if (shared.status !== 200) return shared
+  const viewer = await viewerOf(c)
+  if (viewer === null || viewer.bots.size === 0) return shared
+  const body = anonymize(await shared.json(), viewer)
+  return c.json(body as object, 200, { 'Cache-Control': 'private, no-cache' })
+}
+
+/**
+ * Every read names a player's bot's owner `anonymous` (`hill-privacy.ts`), except to that owner, and
+ * gives a hill match's replay key only to an owner of every player bot in it.
  * `GET /api/hills`: every hill, its entrant count, and its king.
  * `GET /api/hills/overview`: every hill's scores in rank order, matches, challenges, crowns, and
  * last change, and the newest board changes on any hill (`db/hill-overview.ts`). Before `/:slug`,
@@ -304,20 +326,19 @@ async function submission(c: Context<AppEnv>): Promise<Response> {
  */
 export const hills = new Hono<AppEnv>()
   .get('/', (c) =>
-    edgeCached(c, HILLS_CACHE_SECONDS, async () =>
-      c.json({ hills: await listHillSummaries(c.env.DB) } satisfies HillList),
-    ),
+    hillCached(c, async () => ({ hills: await listHillSummaries(c.env.DB) }) satisfies HillList),
   )
   .get('/overview', (c) =>
-    edgeCached(c, HILLS_CACHE_SECONDS, async () =>
-      c.json((await readHillOverview(c.env.DB, new Date())) satisfies HillOverview),
+    hillCached(
+      c,
+      async () => (await readHillOverview(c.env.DB, new Date())) satisfies HillOverview,
     ),
   )
   .get('/:slug', (c) =>
-    edgeCached(c, HILLS_CACHE_SECONDS, async () => {
+    hillCached(c, async () => {
       const hill = await hillOf(c)
       const standings = await listHillStandings(c.env.DB, hill.id)
-      return c.json({ hill, standings } satisfies HillDetail)
+      return { hill, standings } satisfies HillDetail
     }),
   )
   .get('/:slug/matches', async (c) => {
@@ -330,21 +351,27 @@ export const hills = new Hono<AppEnv>()
       limit,
       duel: hill.scoring === 'duel',
     })
-    const labels = await listBotLabels(
-      c.env.DB,
-      matches.flatMap((m) => m.participants),
-    )
-    return c.json({
-      matches: matches.map((match) => ({
-        match,
-        bots: match.participants.map((id) => labels.get(id) ?? null),
-      })),
-    } satisfies MatchList)
+    const [labels, viewer] = await Promise.all([
+      listBotLabels(
+        c.env.DB,
+        matches.flatMap((m) => m.participants),
+      ),
+      viewerOf(c),
+    ])
+    const summaries = matches.map((match) => ({
+      match,
+      bots: match.participants.map((id) => labels.get(id) ?? null),
+    }))
+    return c.json(anonymize({ matches: sealMatches(summaries, viewer) } satisfies MatchList, viewer))
   })
   .get('/:slug/history', async (c) => {
     const limit = wholeParam(c.req.query('limit'), 'the limit', 1, MAX_LIMIT, 20)
     const hill = await hillOf(c)
-    return c.json({ events: await listHillHistory(c.env.DB, hill.id, limit) } satisfies HillHistory)
+    const [events, viewer] = await Promise.all([
+      listHillHistory(c.env.DB, hill.id, limit),
+      viewerOf(c),
+    ])
+    return c.json(anonymize({ events } satisfies HillHistory, viewer))
   })
   .get('/:slug/og.svg', card('svg'))
   .get('/:slug/og.png', card('png'))

@@ -46,6 +46,8 @@ import type {
   MatchRow,
 } from '../db/queries'
 import type { Env } from '../env'
+import { log } from '../middleware'
+import { PUBLIC_BOTS_KEY } from '../routes/bots'
 import {
   battleOf,
   freshSeed,
@@ -605,11 +607,23 @@ export async function finalizeHill(
       events: challengeEvents(board, result),
     }
     if (await writeBoard(env.DB, board.hill, rated, write)) {
+      // A new king went private (migration 0018), and the old one may be public again: the
+      // arena's list of public bots, with their machine code, is read again.
+      if (rated[0]?.id !== king?.bot_version_id) await forgetPublicBots(env)
       return { kind: 'done', outcome, standings: standingsOf(result.board) }
     }
     if (attempt >= WRITE_ATTEMPTS) {
       throw new Error(`the ${board.hill.slug} board changed under ${WRITE_ATTEMPTS} writes`)
     }
+  }
+}
+
+/** Drops the arena's cached list of public bots (`publicBotsOf`); a failure is only logged. */
+async function forgetPublicBots(env: Env): Promise<void> {
+  try {
+    await env.KV.delete(PUBLIC_BOTS_KEY)
+  } catch (error) {
+    log('warn', 'hill.crown', { error: error instanceof Error ? error.message : String(error) })
   }
 }
 

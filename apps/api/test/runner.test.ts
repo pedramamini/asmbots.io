@@ -9,13 +9,11 @@ import { env } from 'cloudflare:workers'
 import { assembleOrThrow } from '@asmbots/asm'
 import type { LoadedBot } from '@asmbots/engine'
 import {
-  fromBase64,
   type HillJob,
   ISA,
   type LiveMessage,
   liveRoomName,
   type MatchOutcome,
-  matchResultHash,
   parseReplay,
   type RunnerJob,
   sha256Hex,
@@ -293,17 +291,15 @@ describe('a hill job', () => {
       )
     }
 
-    // The room heard each match start and finish, then the board.
+    // The room heard each match finish, then the board; no start, since a match's inputs carry
+    // its bots' machine code and a hill's room is anyone's (`hill-privacy.ts`).
     const heard = await room({ kind: 'hill', id: 'hill-alpha' }).recent()
     expect(heard.map((m) => m.type)).toEqual([
       'progress',
-      'matchStarted',
       'matchFinished',
       'progress',
-      'matchStarted',
       'matchFinished',
       'progress',
-      'matchStarted',
       'matchFinished',
       'standings',
       'progress',
@@ -328,7 +324,7 @@ describe('a hill job', () => {
     expect(await runDurableObjectAlarm(runner)).toBe(false)
   })
 
-  it("tells a spectator each match as it runs, and each match's inputs play to its result", async () => {
+  it("tells a spectator each match's end as it runs, and none of its bots' machine code", async () => {
     const watcher = await spectate('hill:hill-theta')
     await watcher.until(2)
     const job = await submit('s-theta', 'theta', 'loop-v1')
@@ -342,26 +338,18 @@ describe('a hill job', () => {
     await vi.waitFor(() => expect(events()).toEqual(kept))
     expect(kept.at(-1)).toMatchObject({ type: 'progress', status: 'finished', done: 3 })
 
-    // A spectator runs each match from its `matchStarted` and gets the `matchFinished` hashes.
-    const started = watcher.of('matchStarted')
+    // A hill's spectator gets each match's end, with no replay key, and no match's inputs: its
+    // bots' machine code is their owners' (`hill-privacy.ts`).
+    expect(watcher.of('matchStarted')).toEqual([])
     const finished = watcher.of('matchFinished')
     // Match ids end in the defender's bot index: the challenger is bot 0.
-    expect(started.map((m) => m.match.id)).toEqual(['s-theta-1', 's-theta-2', 's-theta-3'])
-    expect(finished.map((m) => m.match.id)).toEqual(started.map((m) => m.match.id))
-    for (const [i, { job: name, match }] of started.entries()) {
-      const done = finished[i]?.match
+    expect(finished.map((m) => m.match.id)).toEqual(['s-theta-1', 's-theta-2', 's-theta-3'])
+    for (const { job: name, match } of finished) {
       expect(name).toBe('hill:theta:s-theta')
-      expect(finished[i]?.job).toBe(name)
-      expect(match.participants).toEqual(done?.participants)
-      for (const bot of match.bots) expect(await sha256Hex(fromBase64(bot.bytes))).toBe(bot.sha256)
-      const fight = match.bots.map((b) => ({ name: b.name, bytes: fromBase64(b.bytes) }))
-      const again = runMatch(fight, { ...match.config, seed: match.seed }, match.rounds)
-      expect(again.key).toBe(match.key)
-      expect(done?.result?.rounds?.map((r) => r.resultHash)).toEqual(
-        again.rounds.map((r) => r.resultHash),
-      )
-      expect(done?.result?.resultHash).toBe(matchResultHash(again.rounds))
+      expect(match.replayKey).toBeNull()
+      expect(match.result?.resultHash).toMatch(/^[0-9a-f]{16}$/)
     }
+    expect(JSON.stringify(watcher.heard)).not.toMatch(/"bytes"|"sha256"/)
     watcher.ws.close(1000)
   })
 

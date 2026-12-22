@@ -23,10 +23,17 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
   'hills',
   'arena',
   'deleted',
+  'anonymous',
 ])
 
 /** The owner of the bots a deleted account leaves on hills (`DELETE /api/me`); no one signs in as it. */
 export const DELETED_HANDLE = 'deleted'
+
+/**
+ * The owner a hill names for a player's bot (PRODUCT_SPEC §5, the anonymous hill): every hill read
+ * says it in place of the handle, except to the bot's owner. No one signs in as it.
+ */
+export const ANONYMOUS_HANDLE = 'anonymous'
 
 /** The owner of the roster bots, the house; its profile is `/u/system`. */
 export const HOUSE_HANDLE = 'system'

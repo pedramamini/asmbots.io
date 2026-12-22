@@ -1429,7 +1429,10 @@ function auditBots(
     .bind(userId, action, JSON.stringify(rows))
 }
 
-/** Gives `ids` of `userId`'s live bots `visibility`, in one batch; the others are left. */
+/**
+ * Gives `ids` of `userId`'s live bots `visibility`, in one batch; the others are left. A crowned bot
+ * stays private, and keeps `visibility` for when it loses its last crown (migration 0018).
+ */
 export async function setBotsVisibility(
   db: D1Database,
   userId: string,
@@ -1441,8 +1444,11 @@ export async function setBotsVisibility(
     auditBots(db, userId, 'bot.update', unique),
     db
       .prepare(
-        `UPDATE bots SET visibility = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE owner_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))
+        `UPDATE bots SET
+           visibility = CASE WHEN crown_visibility IS NULL THEN ?1 ELSE visibility END,
+           crown_visibility = CASE WHEN crown_visibility IS NULL THEN NULL ELSE ?1 END,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE owner_id = ?2 AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?3))
          RETURNING *`,
       )
       .bind(visibility, userId, JSON.stringify(unique)),

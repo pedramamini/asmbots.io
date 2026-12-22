@@ -188,6 +188,7 @@ export {
   Standings,
 } from './live'
 export {
+  ANONYMOUS_HANDLE,
   Bot,
   BotVersion,
   DELETED_HANDLE,
