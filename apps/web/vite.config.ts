@@ -12,6 +12,7 @@ import { parseTokenRules, themeTokens } from '../../packages/ui/src/css-tokens'
 import { readReleases, releaseOf } from '../../scripts/changelog'
 import { textImport } from '../../scripts/text-import'
 import { getVersion } from '../../scripts/version'
+import { bootShellHtml } from './src/app/boot/shell'
 import { defaultHeadTags, pageManifest, robotsTxt, SITE_URL, sitemap } from './src/app/pages'
 import { staleChunkBootScript } from './src/app/stale-chunk'
 import { themeBootScript } from './src/app/theme-boot'
@@ -56,6 +57,7 @@ export default defineConfig({
     react({ include: /\.(mdx|tsx?|jsx?)$/ }),
     tailwindcss(),
     themeBoot(),
+    bootShell(),
     preloadFonts(),
     inlineStylesheet(),
     // The roster's `.asm` sources and the docs' figures, imported as text.
@@ -141,6 +143,14 @@ function themeBoot(): Plugin {
       // A tab from before the last deploy asks for chunks that no longer exist: reload it once.
       { tag: 'script', children: staleChunkBootScript(), injectTo: 'head' },
     ],
+  }
+}
+
+/** The boot screen's panel, first in the body: it paints with index.html (`src/app/boot/shell.tsx`). */
+function bootShell(): Plugin {
+  return {
+    name: 'asmbots:boot-shell',
+    transformIndexHtml: (html) => html.replace('<body>', () => `<body>\n    ${bootShellHtml()}`),
   }
 }
 

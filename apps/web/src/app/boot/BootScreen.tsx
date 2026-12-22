@@ -1,30 +1,18 @@
-import { Button, cx } from '@asmbots/ui'
-import { Compass, CornerDownLeft } from 'lucide-react'
+import { cx } from '@asmbots/ui'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMotionReduced } from '../../store/settings'
-import { LogoMark } from '../Logo'
+import { BOOT_BOX, BOOT_LOG, BootPanel } from './BootPanel'
 import { useBoot } from './boot'
-import {
-  CoreDump,
-  DUMP_BOTS,
-  DumpPainter,
-  type DumpPalette,
-  LOAD_MS,
-  RUN_MS,
-  ZERO_MS,
-} from './core-dump'
+import { CoreDump, DumpPainter, type DumpPalette, RUN_MS } from './core-dump'
+import { takeShellChoice } from './shell-choice'
+import { dropShell } from './shell-mark'
 import { ThemePicker } from './ThemePicker'
 
 /** How long the boot screen takes to fade out, ms. */
-const LEAVE_MS = 250
+const LEAVE_MS = 150
 
-/** The boot log: each line shows once the dump behind it has done that step. */
-export const BOOT_LOG: readonly { label: string; value: string; at: number }[] = [
-  { label: 'x16c v1 core', value: '65,536 bytes', at: 150 },
-  { label: 'zeroing core', value: 'ok', at: ZERO_MS },
-  { label: 'loading bots', value: String(DUMP_BOTS.length), at: LOAD_MS },
-  { label: 'arena', value: 'live', at: RUN_MS },
-]
+/** When the page under the boot may draw: the log is whole, and the bots have run a little, ms. */
+const SETTLE_MS = RUN_MS + 300
 
 /**
  * The boot screen: the logo and the boot log on a panel in the middle of a core dump that boots
@@ -38,6 +26,7 @@ export function BootScreen() {
   const reduced = useMotionReduced()
   const openTour = useBoot((state) => state.openTour)
   const skip = useBoot((state) => state.skip)
+  const settle = useBoot((state) => state.settle)
   const [leaving, setLeaving] = useState(false)
   const lines = useBootLog(reduced)
 
@@ -47,14 +36,28 @@ export function BootScreen() {
     if (typeof node.showModal === 'function') node.showModal()
     else node.setAttribute('open', '')
     enterButton.current?.focus()
+    // The same panel stands here now: index.html's goes in the same frame. What was pressed on it
+    // while this chunk loaded holds.
+    dropShell()
+    const choice = takeShellChoice()
+    if (choice === 'enter') skip()
+    else if (choice === 'tour') openTour()
     return () => {
       if (node.open && typeof node.close === 'function') node.close()
     }
-  }, [])
+  }, [skip, openTour])
+
+  // The page under the boot waits until the boot has had its moment, so neither makes the other skip.
+  useEffect(() => {
+    if (reduced) return settle()
+    const id = setTimeout(settle, SETTLE_MS)
+    return () => clearTimeout(id)
+  }, [reduced, settle])
 
   const leave = (then: () => void) => {
     if (leaving) return
     if (reduced) return then()
+    settle()
     setLeaving(true)
     setTimeout(then, LEAVE_MS)
   }
@@ -71,8 +74,8 @@ export function BootScreen() {
         leave(skip)
       }}
       className={cx(
-        'fixed inset-0 z-modal m-0 grid size-full max-h-none max-w-none place-items-center overflow-hidden border-0 bg-arena-bg p-3 text-body text-text backdrop:bg-arena-bg',
-        'transition-opacity duration-250 ease-out starting:open:opacity-0 motion-reduce:transition-none',
+        BOOT_BOX,
+        'backdrop:bg-arena-bg transition-opacity duration-150 ease-out motion-reduce:transition-none',
         leaving && 'opacity-0',
       )}
     >
@@ -82,65 +85,12 @@ export function BootScreen() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,var(--arena-bg)_85%)]"
       />
-      <div className="relative flex w-full max-w-110 flex-col gap-5 rounded-lg border border-border-strong bg-panel p-6 transition-[opacity,translate] duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none">
-        <div className="flex items-center gap-4">
-          <LogoMark size={64} glow />
-          <div className="flex flex-col gap-1.5">
-            <span className="font-[700] text-[30px] text-bright leading-none tracking-[0.18em]">
-              ASM BOTS
-            </span>
-            <span className="text-panel-title text-accent-fg">{'core war // 8086'}</span>
-          </div>
-        </div>
-        <p id="boot-line" className="text-body text-muted">
-          A modern-day Core War reboot. Write a bot in 8086 assembly. Load it into 64 KB of shared
-          memory with other bots. The last one running wins.
-        </p>
-        <p className="text-body text-muted">
-          Agent friendly: AI agents can read the docs, write bots, and submit them too. The goal is
-          to find the world's best x86 Core War bot.
-        </p>
-        <ol aria-label="boot log" className="flex flex-col gap-1 text-data">
-          {BOOT_LOG.map((line, index) => (
-            <li
-              key={line.label}
-              className={cx(
-                'flex items-baseline transition-opacity duration-120 ease-out motion-reduce:transition-none',
-                index < lines ? 'opacity-100' : 'opacity-0',
-              )}
-            >
-              <span className="text-muted">{line.label}</span>
-              <span
-                aria-hidden="true"
-                className="mx-2 flex-1 border-b border-dotted border-border-strong"
-              />
-              <span className="text-accent-fg">{line.value}</span>
-            </li>
-          ))}
-        </ol>
-        {/* Straight in across the width (it has the focus), and under it the tour and the themes. */}
-        <div className="flex flex-col gap-2">
-          <Button
-            ref={enterButton}
-            variant="primary"
-            icon={CornerDownLeft}
-            className="justify-center"
-            onClick={() => leave(skip)}
-          >
-            enter site
-          </Button>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              icon={Compass}
-              className="justify-center border-border-strong! text-text!"
-              onClick={() => leave(openTour)}
-            >
-              take tour
-            </Button>
-            <ThemePicker />
-          </div>
-        </div>
-      </div>
+      <BootPanel
+        lines={lines}
+        enter={{ ref: enterButton, onClick: () => leave(skip) }}
+        tour={{ onClick: () => leave(openTour) }}
+        theme={<ThemePicker />}
+      />
     </dialog>
   )
 }
@@ -206,8 +156,9 @@ function CoreDumpCanvas({ reduced }: { reduced: boolean }) {
       if (!stopped) dump = build(dump)
     }
     window.addEventListener('resize', layout)
-    // The first paint may set the dump in a fallback face: again once the mono face is in.
-    void document.fonts?.ready.then(layout)
+    // The first paint may set the dump in a fallback face: again once the mono face is in. It is
+    // preloaded, so it mostly is by now, and the whole dump is not drawn twice.
+    if (document.fonts?.status !== 'loaded') void document.fonts?.ready.then(layout)
     // A theme chosen or previewed on the panel repaints the dump in its colors.
     const recolor = new MutationObserver(() => {
       if (stopped) return

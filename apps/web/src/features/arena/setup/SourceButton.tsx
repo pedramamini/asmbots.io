@@ -16,7 +16,7 @@ export function SourceButton({
     <button
       type="button"
       title={`view the source of ${name}`}
-      className="min-w-0 truncate rounded-sm text-left text-bright decoration-accent underline-offset-2 hover:underline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent"
+      className="min-w-0 truncate focus-visible:rounded-sm text-left text-bright decoration-accent underline-offset-2 hover:underline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent"
       onClick={onClick}
       {...(untabbed === true && { tabIndex: -1 })}
     >

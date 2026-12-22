@@ -34,6 +34,7 @@ import {
   Suspense,
   useCallback,
   useContext,
+  useDeferredValue,
   useMemo,
   useState,
 } from 'react'
@@ -42,6 +43,7 @@ import { useMe } from '../api/queries'
 import { AccountSlot } from '../features/account/AccountSlot'
 import { useSettings } from '../store/settings'
 import { BootLayer } from './boot/BootLayer'
+import { usePageHeld } from './boot/boot'
 import { GitHubIcon } from './github-icon'
 import { CYCLE_KEYS, GLOBAL_KEYS, goKey } from './keymaps'
 import { focusRouteSearch, type KeyCommand, useKeymapListener, useKeys } from './keys'
@@ -141,6 +143,8 @@ export function Frame({ children }: { children: ReactNode }) {
   const footer = hasFooter(pathname)
   const fill = fillsScreen(pathname)
   const idle = usePaintedAndIdle()
+  // Deferred: the page under the boot screen renders in slices, between the boot's frames.
+  const held = useDeferredValue(usePageHeld())
 
   return (
     <div className="h-dvh bg-bg bg-[radial-gradient(var(--border-strong)_1px,transparent_1px)] bg-size-[16px_16px] text-text">
@@ -164,7 +168,7 @@ export function Frame({ children }: { children: ReactNode }) {
             tabIndex={-1}
             className="relative min-h-0 flex-1 scroll-py-2 overflow-auto outline-none"
           >
-            {footer ? (
+            {held ? null : footer ? (
               // The page fills the height at least, so a short page's footer stands at the bottom.
               // A page that fills the screen gets all of it, and its footer waits below the fold,
               // past the box's own height: a view that grows (`flex-1 basis-0`) fills the screen

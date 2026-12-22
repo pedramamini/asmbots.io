@@ -105,8 +105,22 @@ export function range({
   bots = [],
 }: RangeOptions): Scene {
   const flag = pole / 0.24
-  const ground = (x: number) => groundHeight(peaks, floor, x)
+  // The ground is a column's, and every row asks for it three times: kept by `x`, for one width.
+  let width = 0
+  const heights = new Map<number, number>()
+  const ground = (x: number) => {
+    let height = heights.get(x)
+    if (height === undefined) {
+      height = groundHeight(peaks, floor, x)
+      heights.set(x, height)
+    }
+    return height
+  }
   return (x, y, grid) => {
+    if (grid.cols !== width) {
+      width = grid.cols
+      heights.clear()
+    }
     const cell = 1 / grid.rows
     const wide = aspect(grid)
     // Flags first: they stand over the sky and the sun.

@@ -18,7 +18,7 @@ import type { ReactNode } from 'react'
  * alone (`by system` in muted text); the pointer brings the accent.
  */
 export const CELL_LINK =
-  'rounded-sm text-bright underline decoration-border-strong underline-offset-2 hover:text-accent-fg hover:decoration-current focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent'
+  'focus-visible:rounded-sm text-bright underline decoration-border-strong underline-offset-2 hover:text-accent-fg hover:decoration-current focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent'
 
 /** A bot's author as the site shows it: the name, and the handle whose profile it links to. */
 export interface Author {

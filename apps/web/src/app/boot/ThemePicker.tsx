@@ -1,9 +1,9 @@
-import { Button, cx, vars } from '@asmbots/ui'
+import { cx, vars } from '@asmbots/ui'
 import { applyTheme, THEMES, type Theme } from '@asmbots/ui/themes'
-import { ChevronUp, Palette } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { useSettings } from '../../store/settings'
 import { SWATCHES } from '../theme-swatches'
+import { ThemeTrigger } from './ThemeTrigger'
 
 /**
  * The boot screen's `change theme`: a list of the themes that opens up over the button. Up and
@@ -65,7 +65,7 @@ export function ThemePicker({ className }: { className?: string }) {
   }
 
   return (
-    <div ref={root} className={cx('relative', className)}>
+    <div ref={root} className={className}>
       {open && (
         <div
           ref={list}
@@ -90,26 +90,12 @@ export function ThemePicker({ className }: { className?: string }) {
           ))}
         </div>
       )}
-      <Button
+      <ThemeTrigger
         ref={trigger}
-        icon={Palette}
-        aria-haspopup="true"
-        aria-expanded={open}
+        open={open}
         aria-controls={open ? listId : undefined}
-        className="w-full justify-center border-border-strong! text-text!"
         onClick={() => (open ? close(false) : setOpen(true))}
-      >
-        change theme
-        <ChevronUp
-          size={12}
-          strokeWidth={1.75}
-          aria-hidden="true"
-          className={cx(
-            'transition-transform duration-150 ease-out motion-reduce:transition-none',
-            !open && 'rotate-180',
-          )}
-        />
-      </Button>
+      />
     </div>
   )
 }

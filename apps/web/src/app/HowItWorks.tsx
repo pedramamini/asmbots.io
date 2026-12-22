@@ -27,22 +27,26 @@ function Shot({
     <figure className="flex min-w-0 flex-col gap-1.5">
       <Link
         to={to}
-        className="group block overflow-hidden rounded-sm border border-border bg-panel-2 hover:border-border-strong focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="block rounded-sm border border-border bg-panel-2 hover:border-border-strong focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <span className="relative z-10 flex items-center gap-1.5 border-b border-border bg-panel-2 px-2 py-1 text-panel-status text-muted">
           <span className="text-accent-fg">ASM BOTS</span>
           <span>{`// ${page}`}</span>
         </span>
-        <img
-          src={src}
-          width={1280}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          alt={children}
-          className="block aspect-[16/10] h-auto w-full opacity-90 group-hover:opacity-100"
-          style={zoom && { scale: zoom.scale, transformOrigin: zoom.origin }}
-        />
+        {/* The crop is a square box inside the rounded frame: a picture cut to round corners takes
+            shaders of its own, and the page stands still while a first visit compiles them. */}
+        <span className="block overflow-hidden">
+          <img
+            src={src}
+            width={1280}
+            height={800}
+            loading="lazy"
+            decoding="async"
+            alt={children}
+            className="block aspect-[16/10] h-auto w-full"
+            style={zoom && { scale: zoom.scale, transformOrigin: zoom.origin }}
+          />
+        </span>
       </Link>
       <figcaption className="text-data text-muted">{children}</figcaption>
     </figure>
@@ -52,7 +56,7 @@ function Shot({
 /** A concept's art box: the space the art holds before it loads, and its frame. */
 function ArtBox({ children }: { children: ReactNode }) {
   return (
-    <div className="relative aspect-[16/10] min-w-0 overflow-hidden rounded-sm border border-border bg-panel-2">
+    <div className="relative aspect-[16/10] min-w-0 rounded-sm border border-border bg-panel-2">
       {children}
     </div>
   )

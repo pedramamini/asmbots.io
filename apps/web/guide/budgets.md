@@ -138,3 +138,20 @@ changed shows as it is; a first read may be up to 30 s old. Workers Static Asset
 `_headers` to the files it serves itself: the hashed files and the pictures never reach the
 Worker (`run_worker_first` in apps/api/wrangler.jsonc), and pages keep the default (revalidate
 each load).
+
+## First-visit stalls
+
+A browser compiles a GPU pipeline the first time a page draws something that needs it, 100 to 300 ms
+each on a Mac, and the page stands still for it. Common drawing is compiled already; these were not, and
+cost a first visit to `/` about 1.5 s of frozen frames (2026-12-22). Leave them out of what a page draws as
+it loads or scrolls:
+
+- an SVG `<filter>` blur: draw wide, faint strokes under the line (`LogoMark`, `ScopeTrace`);
+- `opacity` on a photo or a WebP picture;
+- a picture, text, or SVG strokes cut to round corners (`overflow-hidden` or `truncate` with
+  `rounded-*`): cut square inside the rounded frame, or round on `focus-visible` alone;
+- a fade of the whole screen while it first draws.
+
+To see them, trace a cold browser with the category `disabled-by-default-gpu.graphite.dawn`: each
+`CreatePipelineAsyncEvent` names what it compiled. Clear the test browser's Metal cache first, and
+warm it on other sites, so only this site's own are left.

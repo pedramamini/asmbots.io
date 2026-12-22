@@ -1,6 +1,7 @@
 import { Button, hexAddress, Panel } from '@asmbots/ui'
 import { Copy, RotateCw } from 'lucide-react'
-import { Component, type ErrorInfo, type ReactNode, useState } from 'react'
+import { Component, type ErrorInfo, type ReactNode, useLayoutEffect, useState } from 'react'
+import { dropShell } from './boot/shell-mark'
 
 /** The text of anything thrown: the stack when there is one, else the message or the value. */
 export function errorText(error: unknown): string {
@@ -31,6 +32,8 @@ export interface ErrorPageProps {
 export function ErrorPage({ error, onReload = () => location.reload() }: ErrorPageProps) {
   const text = errorText(error)
   const [copied, setCopied] = useState(false)
+  // A crash before the app drew leaves index.html's boot panel up, over this page.
+  useLayoutEffect(dropShell, [])
   const copy = () => {
     navigator.clipboard?.writeText(text).then(
       () => setCopied(true),

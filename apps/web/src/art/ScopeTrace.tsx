@@ -21,6 +21,13 @@ const TRACES: readonly Trace[] = [
   { hue: 9, start: 0.1, death: 0.22, seed: 41 },
 ]
 
+/** A trace's glow, wide to narrow: strokes under it that add up toward the line. */
+const GLOW = [
+  { width: 9, opacity: 0.1 },
+  { width: 6, opacity: 0.14 },
+  { width: 3.5, opacity: 0.22 },
+] as const
+
 /** A fixed pseudo-random stream: the same seed gives the same numbers. */
 function stream(seed: number): () => number {
   let s = seed >>> 0
@@ -64,11 +71,6 @@ export function ScopeTrace({ className }: { className?: string | undefined }) {
       preserveAspectRatio="none"
       className={cx('block size-full font-mono', className)}
     >
-      <defs>
-        <filter id="scope-glow" x="-5%" y="-20%" width="110%" height="140%">
-          <feGaussianBlur stdDeviation="2.5" />
-        </filter>
-      </defs>
       <rect width={WIDTH} height={HEIGHT} className="fill-panel-2" />
       <g className="stroke-border" strokeWidth={1}>
         {Array.from({ length: 11 }, (_, i) => (
@@ -83,17 +85,21 @@ export function ScopeTrace({ className }: { className?: string | undefined }) {
         <line x1={WIDTH / 2} y1={0} x2={WIDTH / 2} y2={HEIGHT} />
       </g>
       <g fill="none" strokeWidth={1.5} strokeLinejoin="round">
-        {/* The glow: a blurred copy under each trace, clear in a light theme. */}
-        <g filter="url(#scope-glow)">
-          {TRACES.map((trace) => (
-            <polyline
-              key={trace.seed}
-              points={tracePoints(trace)}
-              stroke={`light-dark(transparent, var(--bot-${trace.hue}))`}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </g>
+        {/* The glow: wide, faint copies under each trace, clear in a light theme. No blur filter:
+            a browser compiles a filter's shaders as it first draws one, a stall of a tenth of a
+            second or more on a first visit. */}
+        {GLOW.map(({ width, opacity }) => (
+          <g key={width} strokeWidth={width} strokeOpacity={opacity}>
+            {TRACES.map((trace) => (
+              <polyline
+                key={trace.seed}
+                points={tracePoints(trace)}
+                stroke={`light-dark(transparent, var(--bot-${trace.hue}))`}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+        ))}
         {TRACES.map((trace) => (
           <polyline
             key={trace.seed}

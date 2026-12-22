@@ -36,17 +36,20 @@ export function aspect(grid: Grid): number {
 
 /** The cells of `scene` on `grid`, row by row: `OFF`, `ON`, or `LIT`. */
 export function ditherCells(scene: Scene, grid: Grid): Uint8Array {
-  const { cols, rows } = grid
-  const cells = new Uint8Array(cols * rows)
-  for (let row = 0; row < rows; row++) {
-    const y = (row + 0.5) / rows
-    for (let col = 0; col < cols; col++) {
-      const tone = scene((col + 0.5) / cols, y, grid)
-      const threshold = BAYER[(row % 4) * 4 + (col % 4)] ?? 0
-      cells[row * cols + col] = tone >= BRIGHT ? LIT : tone * 16 > threshold ? ON : OFF
-    }
-  }
+  const cells = new Uint8Array(grid.cols * grid.rows)
+  for (let row = 0; row < grid.rows; row++) ditherRow(scene, grid, cells, row)
   return cells
+}
+
+/** One row of `ditherCells`, into `cells`: a plate dithers a few rows a frame. */
+export function ditherRow(scene: Scene, grid: Grid, cells: Uint8Array, row: number): void {
+  const { cols, rows } = grid
+  const y = (row + 0.5) / rows
+  for (let col = 0; col < cols; col++) {
+    const tone = scene((col + 0.5) / cols, y, grid)
+    const threshold = BAYER[(row % 4) * 4 + (col % 4)] ?? 0
+    cells[row * cols + col] = tone >= BRIGHT ? LIT : tone * 16 > threshold ? ON : OFF
+  }
 }
 
 /** `value` held to 0..1. */

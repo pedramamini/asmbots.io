@@ -6,18 +6,22 @@
  */
 import { create } from 'zustand'
 import { useSettings } from '../../store/settings'
+import { hasShell } from './shell-mark'
 
 /** The welcome tour's id in the settings' `coachMarksSeen`. */
 export const WELCOME_TOUR = 'welcome'
 
-/** `?boot=1` boots whatever else holds: the e2e specs' way in, and a way to see it again. */
-export const BOOT_PARAM = 'boot'
+/** The boot screen's chunk: `armBoot` asks for it at once, and `BootLayer` draws it. */
+export const loadBootScreen = () => import('./BootScreen')
 
 /** What the layer over the frame shows: the boot screen, the welcome tour, or nothing. */
 export type BootPhase = 'boot' | 'tour' | 'off'
 
 interface BootState {
   phase: BootPhase
+  /** Whether the boot screen lets the page under it draw (`usePageHeld`). */
+  settled: boolean
+  settle: () => void
   /** `enter site` on the boot screen: the page, and the tour is marked seen. */
   skip: () => void
   /** Opens the tour: the boot screen's `take tour`, and the home page's `take the tour`. */
@@ -32,6 +36,8 @@ function tourSeen(): void {
 
 export const useBoot = create<BootState>()((set) => ({
   phase: 'off',
+  settled: false,
+  settle: () => set({ settled: true }),
   skip: () => {
     tourSeen()
     set({ phase: 'off' })
@@ -43,42 +49,21 @@ export const useBoot = create<BootState>()((set) => ({
   },
 }))
 
-/** What `shouldBoot` reads of the page it loads on. */
-export interface BootContext {
-  /** The path the page loaded at. */
-  path: string
-  /** Its query string, `?` included or empty. */
-  search: string
-  /** `navigator.webdriver`: a browser a script drives (Playwright, Lighthouse) skips the boot. */
-  automated: boolean
-}
-
 /**
- * Whether a page that loads in `context` boots: at `/` only, on every load, and not for a browser
- * a script drives, unless `?boot=1` asks.
+ * Whether the page under the boot screen waits: until the boot has run its intro, or the visitor goes
+ * in. The page's first render, its art, and its pictures took the frames the boot was drawing in.
  */
-export function shouldBoot({ path, search, automated }: BootContext): boolean {
-  if (path !== '/') return false
-  if (new URLSearchParams(search).get(BOOT_PARAM) === '1') return true
-  return !automated
+export function usePageHeld(): boolean {
+  return useBoot((state) => state.phase === 'boot' && !state.settled)
 }
 
 /**
- * Called once, as the app starts (`main.tsx`): boots when `shouldBoot` says so, and takes
- * `?boot=1` off the URL. Tests that render a page never call it, so nothing boots there.
+ * Called once, as the app starts (`main.tsx`): boots when index.html's script has put the boot panel
+ * up (`showShell` holds the rule). Tests that render a page never call it, so nothing boots there.
  */
 export function armBoot(): void {
-  const { pathname, search, hash } = window.location
-  if (!shouldBoot({ path: pathname, search, automated: navigator.webdriver === true })) return
-  const params = new URLSearchParams(search)
-  if (params.has(BOOT_PARAM)) {
-    params.delete(BOOT_PARAM)
-    const query = params.toString()
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${pathname}${query ? `?${query}` : ''}${hash}`,
-    )
-  }
-  useBoot.setState({ phase: 'boot' })
+  if (!hasShell()) return
+  useBoot.setState({ phase: 'boot', settled: false })
+  // Asked for now, not once React has drawn the frame around it.
+  void loadBootScreen()
 }

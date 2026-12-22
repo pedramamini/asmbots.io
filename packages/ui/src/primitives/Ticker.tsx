@@ -53,8 +53,9 @@ export function Ticker({ items, link, className, style, ...rest }: TickerProps) 
     // the rounding of the two widths.
     const measure = () =>
       setOverflow(text.scrollWidth > view.clientWidth + 1 ? text.scrollWidth : 0)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
+    // The observer reports once as it starts, after the page's own layout and before its paint: a
+    // measure here would lay the whole page out twice as it mounts.
+    if (typeof ResizeObserver === 'undefined') return measure()
     const observer = new ResizeObserver(measure)
     observer.observe(view)
     observer.observe(text)

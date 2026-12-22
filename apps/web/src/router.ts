@@ -19,6 +19,9 @@ export function createAppRouter(queryClient: QueryClient) {
     context: { queryClient },
     stringifySearch,
     defaultPreload: 'intent',
+    // A link the page scrolls under a still pointer is no intent: the editor's chunks came with a
+    // scroll past its link, and their parse with it.
+    defaultPreloadDelay: 120,
     // The query cache holds loader data; the router need not hold it twice.
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,

@@ -66,10 +66,13 @@ to 16 bots, 10 rounds, 1M cycles, 256 processes a bot) before anything loads. On
 copies its link, `download replay` saves it as it came, and `setup` goes to `/arena`. A link with
 no `#r=` loads the replay from the API (`GET /api/replays/:key`).
 
-The boot screen and the welcome tour live in `src/app/boot/`. `main.tsx` calls `armBoot()` before
-the first render: the page boots when it loads at `/`, once a session (`sessionStorage`), and not
-when `navigator.webdriver` is set, so Playwright and Lighthouse see `/` as before; `?boot=1`
-forces it (`e2e/boot.spec.ts`, the a11y spec). `core-dump.ts` is the backdrop: a seeded model of a
+The boot screen and the welcome tour live in `src/app/boot/`. The boot's panel (`BootPanel.tsx`) is in
+index.html as a `<template>`, rendered at build (`shell.tsx`), and an inline script (`showShell` in
+`shell-choice.ts`) puts it up before any bundle loads: on every load of `/`, and not when
+`navigator.webdriver` is set, so Playwright and Lighthouse see `/` as before; `?boot=1` forces it
+(`e2e/boot.spec.ts`, the a11y spec). `main.tsx` calls `armBoot()`, which boots when that panel stands;
+`BootScreen` takes its place in one commit and keeps a press made on it. The page under the boot
+(`usePageHeld`) renders once the boot log is whole, or as the visitor goes in. `core-dump.ts` is the backdrop: a seeded model of a
 core that zeroes, loads four bots, and runs them, drawn on a 2D canvas one changed cell at a time;
 under reduced motion it is a still. The tour
 (`WelcomeTour.tsx`, its own chunk) ends on `/arena?intro=true`.

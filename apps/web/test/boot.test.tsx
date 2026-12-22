@@ -5,8 +5,17 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { http } from 'msw'
 import { useDom, window } from '../../../packages/ui/test/dom'
-import { BOOT_LOG } from '../src/app/boot/BootScreen'
-import { armBoot, shouldBoot, useBoot, WELCOME_TOUR } from '../src/app/boot/boot'
+import { BOOT_LOG } from '../src/app/boot/BootPanel'
+import { armBoot, useBoot, WELCOME_TOUR } from '../src/app/boot/boot'
+import { bootShellHtml } from '../src/app/boot/shell'
+import {
+  BOOT_PARAM,
+  CHOICE_MARK,
+  SHELL_ID,
+  showShell,
+  takeShellChoice,
+} from '../src/app/boot/shell-choice'
+import { dropShell, SHELL_MARK } from '../src/app/boot/shell-mark'
 import { TOUR_STEPS } from '../src/app/boot/tour-steps'
 import { INTRO_SEED } from '../src/features/arena/intro'
 import { ARENA_TOUR } from '../src/features/arena/tour'
@@ -23,7 +32,7 @@ window.scrollTo = () => {}
 beforeEach(() => {
   // Reduced motion: the boot log shows whole, and `enter` goes at once, with no fade.
   useSettings.setState({ coachMarksSeen: [], motion: 'reduce' })
-  useBoot.setState({ phase: 'off' })
+  useBoot.setState({ phase: 'off', settled: false })
   window.sessionStorage.clear()
 })
 
@@ -50,46 +59,104 @@ async function open(path = '/') {
   return router
 }
 
-describe('shouldBoot', () => {
-  const at = { path: '/', search: '', automated: false }
-
-  it('boots every load of `/`', () => {
-    expect(shouldBoot(at)).toBe(true)
+describe('the boot panel of index.html', () => {
+  const app = window.document
+  /** The page as index.html starts it at `path`: the template, and `showShell` run. */
+  function start(path: string) {
+    window.history.replaceState(null, '', path)
+    const [template = ''] = bootShellHtml().split('<script>')
+    app.body.insertAdjacentHTML('afterbegin', template)
+    showShell({ id: SHELL_ID, mark: SHELL_MARK, choice: CHOICE_MARK, param: BOOT_PARAM })
+    return app.querySelector<HTMLElement>(`[${SHELL_MARK}]`)
+  }
+  afterEach(() => {
+    dropShell()
+    takeShellChoice()
+    app.getElementById(SHELL_ID)?.remove()
   })
 
-  it('never on a deep link, or for a driven browser', () => {
-    expect(shouldBoot({ ...at, path: '/arena' })).toBe(false)
-    expect(shouldBoot({ ...at, automated: true })).toBe(false)
+  /** As `navigator.webdriver` says of a browser a script drives. */
+  function drive() {
+    Object.defineProperty(navigator, 'webdriver', { value: true, configurable: true })
+  }
+  afterEach(() => void Reflect.deleteProperty(navigator, 'webdriver'))
+
+  it('boots every load of `/`, with `enter site` focused', () => {
+    for (let load = 0; load < 2; load++) {
+      useBoot.setState({ phase: 'off' })
+      expect(start('/')?.textContent).toContain('ASM BOTS')
+      expect(app.activeElement?.textContent).toBe('enter site')
+      armBoot()
+      expect(useBoot.getState().phase).toBe('boot')
+      dropShell()
+      app.getElementById(SHELL_ID)?.remove()
+    }
   })
 
-  it('`?boot=1` boots `/` whatever else holds, and nowhere else', () => {
-    expect(shouldBoot({ ...at, search: '?boot=1', automated: true })).toBe(true)
-    expect(shouldBoot({ ...at, path: '/docs', search: '?boot=1' })).toBe(false)
-  })
-})
-
-describe('armBoot', () => {
-  it('boots on every load, not once a session', () => {
+  it('never on a deep link, whatever it asks', () => {
+    expect(start('/arena?boot=1')).toBeNull()
     armBoot()
-    expect(useBoot.getState().phase).toBe('boot')
-    useBoot.setState({ phase: 'off' })
+    expect(useBoot.getState().phase).toBe('off')
+  })
+
+  it('never for a driven browser, unless `?boot=1` asks', () => {
+    drive()
+    expect(start('/')).toBeNull()
+    armBoot()
+    expect(useBoot.getState().phase).toBe('off')
+    app.getElementById(SHELL_ID)?.remove()
+    expect(start('/?boot=1')).not.toBeNull()
     armBoot()
     expect(useBoot.getState().phase).toBe('boot')
   })
 
   it('takes `?boot=1` off the URL and keeps the rest', () => {
-    window.history.replaceState(null, '', '/?boot=1&x=2#top')
-    armBoot()
-    expect(useBoot.getState().phase).toBe('boot')
+    start('/?boot=1&x=2#top')
     expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
       '/?x=2#top',
     )
   })
 
-  it('does nothing on another page', () => {
-    window.history.replaceState(null, '', '/arena')
-    armBoot()
-    expect(useBoot.getState().phase).toBe('off')
+  it('draws what the boot screen draws: its panel, before a line is logged', async () => {
+    const shell = start('/')
+    const panel = (box: Element | null | undefined) =>
+      [...(box?.querySelectorAll('button, p, li, span') ?? [])].map(
+        (part) => `${part.tagName} ${part.className} ${part.textContent}`,
+      )
+    const drawn = panel(shell).map((part) => part.replace(' invisible', ''))
+    useBoot.setState({ phase: 'boot' })
+    await open()
+    // The boot screen took its place.
+    expect(app.querySelector(`[${SHELL_MARK}]`)).toBeNull()
+    expect(panel(screen.getByRole('dialog', { name: 'asm bots' }))).toEqual(drawn)
+  })
+
+  for (const [name, press, phase] of [
+    ['enter site', () => fireEvent.click(within(app.body).getByText('enter site')), 'off'],
+    ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' }), 'off'],
+    ['take tour', () => fireEvent.click(within(app.body).getByText('take tour')), 'tour'],
+  ] as const) {
+    it(`keeps a press made before the app came: ${name}`, async () => {
+      start('/')
+      press()
+      armBoot()
+      // The panel stands until the app has a page to show in its place.
+      expect(app.querySelector(`[${SHELL_MARK}]`)).not.toBeNull()
+      await open()
+      expect(useBoot.getState().phase).toBe(phase)
+      expect(app.querySelector(`[${SHELL_MARK}]`)).toBeNull()
+    })
+  }
+})
+
+describe('the page under the boot screen', () => {
+  it('waits for the boot to settle, or for the visitor to go in', async () => {
+    useSettings.setState({ motion: 'full' })
+    useBoot.setState({ phase: 'boot', settled: false })
+    await open()
+    expect(screen.queryByRole('region', { name: 'how it works', hidden: true })).toBeNull()
+    act(() => useBoot.getState().settle())
+    expect(await screen.findByRole('region', { name: 'how it works', hidden: true })).toBeTruthy()
   })
 })
 
@@ -193,7 +260,7 @@ describe('the boot screen', () => {
     })
   })
 
-  it('`skip the tour` puts it away where it stands, and the page\'s own marks stay', async () => {
+  it("`skip the tour` puts it away where it stands, and the page's own marks stay", async () => {
     useBoot.setState({ phase: 'tour' })
     await open()
     const tour = await screen.findByRole('dialog', { name: 'the tour' })

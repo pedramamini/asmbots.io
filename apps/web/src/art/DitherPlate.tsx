@@ -1,6 +1,7 @@
 import { cx } from '@asmbots/ui'
 import { useEffect, useRef } from 'react'
-import { ditherCells, LIT, ON, type Scene } from './dither'
+import { ditherRow, type Grid, LIT, ON, type Scene } from './dither'
+import { inSlices } from './slices'
 
 export interface DitherPlateProps {
   /** The picture. */
@@ -10,11 +11,15 @@ export interface DitherPlateProps {
   className?: string | undefined
 }
 
+/** How far past the edge of what shows a plate draws itself, px: before a scroll brings it in. */
+const NEAR_PX = 600
+
 /**
  * A 1-bit scene in the theme's accent (DESIGN_SYSTEM §10), its brightest cells in
- * `--text-bright`, on a clear canvas over whatever surface holds it. It fills its box, draws again
- * when the box resizes or the theme changes, and draws nothing that moves. Art, so hidden from
- * assistive tech: the text beside it says what it shows.
+ * `--text-bright`, on a clear canvas over whatever surface holds it. It fills its box, draws as it
+ * comes near the screen, a few rows a frame (`inSlices`), so a page's plates take no frame from it
+ * or from a scroll. It draws again when the box resizes or the theme changes, and draws nothing that
+ * moves. Art, so hidden from assistive tech: the text beside it says what it shows.
  */
 export function DitherPlate({ scene, cell = 3, className }: DitherPlateProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -22,19 +27,21 @@ export function DitherPlate({ scene, cell = 3, className }: DitherPlateProps) {
     const node = canvas.current
     const context = node?.getContext?.('2d')
     if (node == null || context == null) return // No 2D canvas (a test's DOM): the box stays.
-    let frame = 0
-    const draw = () => {
-      frame = 0
-      const { width, height } = node.getBoundingClientRect()
-      const cols = Math.floor(width / cell)
-      const rows = Math.floor(height / cell)
+    let width = 0
+    let height = 0
+    let near = typeof IntersectionObserver !== 'function'
+    /** What the plate shows: null until its first drawing is done. */
+    let drawn: { grid: Grid; cells: Uint8Array } | null = null
+    let stop = () => {}
+
+    const paint = () => {
+      if (drawn === null) return
+      const { grid, cells } = drawn
+      const { cols, rows } = grid
       const ratio = window.devicePixelRatio || 1
       node.width = Math.round(width * ratio)
       node.height = Math.round(height * ratio)
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      context.clearRect(0, 0, width, height)
-      if (cols < 1 || rows < 1) return
-      const cells = ditherCells(scene, { cols, rows })
       const style = getComputedStyle(node)
       // Centered, so the part cell left over splits between the edges.
       const left = Math.floor((width - cols * cell) / 2)
@@ -55,18 +62,52 @@ export function DitherPlate({ scene, cell = 3, className }: DitherPlateProps) {
         }
       }
     }
-    const later = () => {
-      if (frame === 0) frame = requestAnimationFrame(draw)
+    function* drawing(grid: Grid) {
+      const cells = new Uint8Array(grid.cols * grid.rows)
+      for (let row = 0; row < grid.rows; row++) {
+        ditherRow(scene, grid, cells, row)
+        yield
+      }
+      drawn = { grid, cells }
+      paint()
     }
-    draw()
-    // A DOM without the observers (a test's): the one drawing stays.
-    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null
+    const draw = () => {
+      const grid = { cols: Math.floor(width / cell), rows: Math.floor(height / cell) }
+      if (!near || grid.cols < 1 || grid.rows < 1) return
+      stop()
+      stop = inSlices(drawing(grid))
+    }
+
+    // Each observer reports once as it starts, after the layout, so neither forces one.
+    const resize =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(([entry]) => {
+            if (entry === undefined) return
+            ;({ width, height } = entry.contentRect)
+            draw()
+          })
+        : null
+    if (resize === null) ({ width, height } = node.getBoundingClientRect())
     resize?.observe(node)
-    const theme = new MutationObserver(later)
+    // `scrollMargin` reaches past the frame's own scroll box, which `rootMargin` does not; a browser
+    // without it draws the plate as it comes into view.
+    const margin = { rootMargin: `${NEAR_PX}px`, scrollMargin: `${NEAR_PX}px` }
+    const sight = near
+      ? null
+      : new IntersectionObserver((entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          near = true
+          sight?.disconnect()
+          draw()
+        }, margin)
+    sight?.observe(node)
+    if (resize === null) draw()
+    const theme = new MutationObserver(paint)
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
-      cancelAnimationFrame(frame)
+      stop()
       resize?.disconnect()
+      sight?.disconnect()
       theme.disconnect()
     }
   }, [scene, cell])

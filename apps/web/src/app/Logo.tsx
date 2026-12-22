@@ -1,8 +1,20 @@
 import { cx } from '@asmbots/ui'
-import { useId } from 'react'
 
 /** The pins on each side of the chip. */
 const PINS = [14, 22, 30, 38, 46] as const
+
+/** The prompt's `>`. */
+const PROMPT = 'M17 21l8 6.5-8 6.5'
+
+/**
+ * The die's bloom, wide to narrow: faint strokes round the prompt that add up toward it. Not a blur
+ * filter: its shaders compile as the boot screen first draws, and the boot stood still for them.
+ */
+const GLOW = [
+  { width: 12, opacity: 0.07 },
+  { width: 8.5, opacity: 0.1 },
+  { width: 5.5, opacity: 0.16 },
+] as const
 
 /**
  * The mark: an 8086 in its package, pins on every side, and the shell's prompt on its die (the
@@ -18,7 +30,6 @@ export function LogoMark({
   glow?: boolean
   className?: string | undefined
 }) {
-  const filter = useId()
   return (
     <svg
       aria-hidden="true"
@@ -29,17 +40,6 @@ export function LogoMark({
       fill="none"
       stroke="currentColor"
     >
-      {glow && (
-        <defs>
-          <filter id={filter} x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="2.2" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-      )}
       <g strokeWidth="2.5" strokeLinecap="square" opacity="0.7">
         {PINS.map((p) => (
           <g key={p}>
@@ -52,8 +52,15 @@ export function LogoMark({
       </g>
       <rect x="9" y="9" width="42" height="42" rx="4" strokeWidth="2" />
       <circle cx="15.5" cy="15.5" r="1.6" fill="currentColor" stroke="none" opacity="0.7" />
-      <g filter={glow ? `url(#${filter})` : undefined}>
-        <path d="M17 21l8 6.5-8 6.5" strokeWidth="3.2" strokeLinecap="square" />
+      {glow &&
+        GLOW.map(({ width, opacity }) => (
+          <g key={width} strokeWidth={width} strokeOpacity={opacity} strokeLinejoin="round">
+            <path d={PROMPT} strokeLinecap="round" />
+            <rect x="28" y="31" width="13" height="3.4" />
+          </g>
+        ))}
+      <g>
+        <path d={PROMPT} strokeWidth="3.2" strokeLinecap="square" />
         <rect x="28" y="31" width="13" height="3.4" fill="currentColor" stroke="none" />
       </g>
       <g stroke="none">
