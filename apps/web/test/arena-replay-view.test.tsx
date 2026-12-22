@@ -347,6 +347,15 @@ describe('a stored replay', () => {
     expect(made).toHaveLength(clients)
   })
 
+  it("says a hill match's replay is sealed when the server refuses it", async () => {
+    const key = 'ab'.repeat(32)
+    server.use(refuse(`/replays/${key}`, 403, 'forbidden', 'sealed'))
+    const clients = made.length
+    await renderAt(`/arena/${key}`)
+    expect(await screen.findByText(/a hill's code is sealed/)).toBeTruthy()
+    expect(made).toHaveLength(clients)
+  })
+
   it('says why a stored replay does not load, and asks again on retry', async () => {
     const key = '12'.repeat(32)
     let asked = 0

@@ -3,7 +3,7 @@
  * their avatar, a link to their profile, and the hills they hold, each with its king. Loaded after
  * the page (`HillsPage`'s `KingStandIn` holds its box): `/hills` has no budget left.
  */
-import type { HillStanding, HillSummary } from '@asmbots/protocol'
+import { ANONYMOUS_HANDLE, type HillStanding, type HillSummary } from '@asmbots/protocol'
 import { Identicon, Panel } from '@asmbots/ui'
 import { Link } from '@tanstack/react-router'
 import { Crown } from 'lucide-react'
@@ -27,7 +27,8 @@ export interface CrownHolder {
 export function crownHolders(hills: readonly HillSummary[]): CrownHolder[] {
   const held = new Map<string, Held[]>()
   for (const h of hills) {
-    if (h.king === null) continue
+    // An anonymous king is no one's to count (the hill names only the reader's own).
+    if (h.king === null || h.king.bot.owner === ANONYMOUS_HANDLE) continue
     const owner = h.king.bot.owner
     held.set(owner, [...(held.get(owner) ?? []), { ...h, king: h.king }])
   }

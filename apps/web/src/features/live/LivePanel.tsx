@@ -42,6 +42,11 @@ export interface LivePanelProps {
   dwell?: number | undefined
   rest?: number | undefined
   className?: string | undefined
+  /**
+   * A hill's room: it sends no match's inputs, since they carry the bots' machine code, so the
+   * panel says how far the challenge is and runs no arena (PRODUCT_SPEC §5, the sealed hill).
+   */
+  sealed?: boolean | undefined
 }
 
 export function LivePanel({
@@ -51,7 +56,67 @@ export function LivePanel({
   dwell = LIVE_DWELL_MS,
   rest = ROUND_REST_MS,
   className,
+  sealed = false,
 }: LivePanelProps) {
+  if (sealed) return <SealedPanel live={live} className={className} />
+  return (
+    <WatchedPanel
+      live={live}
+      labels={labels}
+      createClient={createClient}
+      dwell={dwell}
+      rest={rest}
+      className={className}
+    />
+  )
+}
+
+/** A hill's live panel: the room's state and its challenge's progress, no arena. */
+function SealedPanel({ live, className }: { live: LiveRoomState; className?: string | undefined }) {
+  const running = [...live.jobs.values()].find((p) => p.status === 'running')
+  const status =
+    running === undefined
+      ? 'quiet'
+      : `match ${count(Math.min(running.done + 1, running.of))} of ${count(running.of)}`
+  return (
+    <Panel
+      className={className}
+      title="live"
+      status={status}
+      actions={
+        <>
+          <LiveChip status={live.status} busy={roomBusy(live)} />
+          <SpectatorCount count={live.spectators} />
+        </>
+      }
+    >
+      <p className="text-data text-muted">
+        {live.status === 'connecting'
+          ? 'joining the live room…'
+          : running === undefined
+            ? 'quiet: no challenge is running.'
+            : 'a challenge is running.'}{' '}
+        hill matches are sealed: a bot's code is its owner's, so no one watches them run.
+      </p>
+    </Panel>
+  )
+}
+
+function WatchedPanel({
+  live,
+  labels,
+  createClient,
+  dwell,
+  rest,
+  className,
+}: {
+  live: LiveRoomState
+  labels: readonly BotLabel[]
+  createClient: LivePanelProps['createClient']
+  dwell: number
+  rest: number
+  className: string | undefined
+}) {
   const reduced = useMotionReduced()
   // Auto-watch runs the arena: under reduced motion it waits to be asked.
   const [autoWatch, setAutoWatch] = useState(!reduced)

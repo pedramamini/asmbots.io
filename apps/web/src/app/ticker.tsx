@@ -1,4 +1,5 @@
 import {
+  ANONYMOUS_HANDLE,
   type BotLabel,
   HOUSE_AUTHOR,
   HOUSE_HANDLE,
@@ -62,14 +63,16 @@ export const QUIET_FEED: TickerFeed = {
 const CLOCK_MS = 30_000
 
 /**
- * `Dwarf v3 by alice`, or `[deleted]`. Its author is text, not a link: the line moves, and its
+ * `Dwarf v3 by alice`, `Dwarf v3` for a player's bot (the hill is anonymous), or `[deleted]`. Its author is text, not a link: the line moves, and its
  * one link is the `→`. The shell carries the ticker, so it names the house here rather than
  * load `app/author.tsx` on every page.
  */
 function botName(bot: BotLabel | null): string {
   return bot === null
     ? '[deleted]'
-    : `${bot.name} v${bot.version} by ${bot.owner === HOUSE_HANDLE ? HOUSE_AUTHOR : bot.owner}`
+    : bot.owner === ANONYMOUS_HANDLE
+      ? `${bot.name} v${bot.version}`
+      : `${bot.name} v${bot.version} by ${bot.owner === HOUSE_HANDLE ? HOUSE_AUTHOR : bot.owner}`
 }
 
 /** `Dwarf v3 by alice took #1 (+3)`, `Imp v1 by ASM Bots missed the hill`. */

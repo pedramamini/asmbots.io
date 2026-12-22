@@ -2,7 +2,7 @@ import { bytesProblem, replayConfig, SHA256 } from '@asmbots/protocol'
 import { Panel, PanelGrid, RadarLoader, useToast } from '@asmbots/ui'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isNotFound } from '../../api/client'
+import { ApiRequestError, isNotFound } from '../../api/client'
 import { useReplay } from '../../api/queries'
 import { storeReplay } from '../../api/writes'
 import { LoadFailure } from '../../app/LoadFailure'
@@ -120,6 +120,16 @@ export function ReplayPage({ replayId, createClient = () => new ArenaClient() }:
       return (
         <Placeholder title="replay" status={replayId} action={OPEN_ARENA}>
           the server has no replay with this key.
+        </Placeholder>
+      )
+    }
+    if (fetched.error instanceof ApiRequestError && fetched.error.status === 403) {
+      // A hill match's replay holds its bots' machine code: the server gives it only to an owner of
+      // every player bot in it (PRODUCT_SPEC §5, the sealed hill).
+      return (
+        <Placeholder title="replay" status={replayId} action={OPEN_ARENA}>
+          this is a hill match, and a hill's code is sealed: only an owner of every bot in it can
+          watch it.
         </Placeholder>
       )
     }

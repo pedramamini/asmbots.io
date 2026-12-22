@@ -147,6 +147,7 @@ export function HillPage({ slug, submission = null, live, createArenaClient }: H
         {/* While the hill loads too (its room joins once it has one), so nothing under it moves. */}
         {(detail !== undefined || hill.error === null) && (
           <LivePanel
+            sealed
             live={room}
             labels={detail?.standings.map((s) => s.bot)}
             createClient={createArenaClient}

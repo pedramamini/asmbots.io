@@ -207,6 +207,25 @@ describe('LivePanel', () => {
   })
 })
 
+describe('LivePanel, sealed', () => {
+  it("says how far a hill's challenge is, and runs no arena", async () => {
+    const room: StoreApi<LiveRoomState> = createStore<LiveRoomState>()(() =>
+      [HELLO, running(1)].reduce(reduceLive, { ...IDLE_ROOM, status: 'connecting' }),
+    )
+    function Harness() {
+      return <LivePanel sealed live={useStore(room)} createClient={createClient} />
+    }
+    const clients = made.length
+    await renderAt('/hills/main', () => <Harness />, '/hills/$slug')
+    const region = screen.getByRole('region', { name: 'live' })
+    expect(region.textContent).toContain('match 2 of 3')
+    expect(region.textContent).toContain('a challenge is running')
+    expect(region.textContent).toContain('hill matches are sealed')
+    expect(within(region).queryByRole('button', { name: 'auto-watch' })).toBeNull()
+    expect(made).toHaveLength(clients)
+  })
+})
+
 describe('useLiveRoom', () => {
   function Probe({ room, sockets }: { room: string | null; sockets: FakeSockets }) {
     const live = useLiveRoom(room, { createSocket: sockets.create, timers: new FakeTimers() })

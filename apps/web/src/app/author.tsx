@@ -3,7 +3,13 @@
  * user's profile when the site knows whose the bot is. A server bot's owner is known; a bot that
  * lives only in a browser has its `%author`, which links when it is the house's or the reader's.
  */
-import { DELETED_HANDLE, HOUSE_AUTHOR, HOUSE_HANDLE, type Me } from '@asmbots/protocol'
+import {
+  ANONYMOUS_HANDLE,
+  DELETED_HANDLE,
+  HOUSE_AUTHOR,
+  HOUSE_HANDLE,
+  type Me,
+} from '@asmbots/protocol'
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
@@ -23,11 +29,13 @@ export interface Author {
 
 /**
  * The author of a server bot: its owner, whose profile the link opens. The house reads as
- * `ASM Bots`; a deleted account's bots have no profile.
+ * `ASM Bots`; a deleted account's bots, and a player's bot on a hill (which names no one but to
+ * its owner, PRODUCT_SPEC §5), have no profile.
  */
 export function ownerAuthor(owner: string): Author {
   if (owner === HOUSE_HANDLE) return { name: HOUSE_AUTHOR, handle: HOUSE_HANDLE }
-  return { name: owner, handle: owner === DELETED_HANDLE ? null : owner }
+  const nobody = owner === DELETED_HANDLE || owner === ANONYMOUS_HANDLE
+  return { name: owner, handle: nobody ? null : owner }
 }
 
 /**
