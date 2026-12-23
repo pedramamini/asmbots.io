@@ -19,6 +19,7 @@ import {
   sharedBots,
   sharedFragment,
 } from './setup/url'
+import { SHOW_SPEED, showFight } from './show'
 import { ARENA_TOUR, WatchStep } from './tour'
 import { ArenaClient, INITIAL_ARENA_STATE } from './worker/client'
 import { DEFAULT_SPEED, isSpeed } from './worker/protocol'
@@ -58,8 +59,9 @@ interface Session {
  * `/arena` with no query, starts from the config last fought with. The Worker starts with the
  * first fight and ends with the page. `rematch` fights the same fight again; `new seed` draws
  * another seed, which a fixed seed in the setup, and so the URL, takes too. `?intro=true` (the
- * header's `intro`) runs the guided demo (`intro.tsx`), and a first visit gets the tour
- * (`tour.tsx`) until it is put away.
+ * header's `intro`) runs the guided demo (`intro.tsx`), `?watch=true` (the home page's button) a
+ * battle picked to be watched (`show.ts`), and a first visit gets the tour (`tour.tsx`) until it
+ * is put away.
  */
 export function ArenaPage({
   createClient = () => new ArenaClient(),
@@ -81,6 +83,8 @@ export function ArenaPage({
   /** The intro's run while its battle shows: its guide, and no tour, over the battle. */
   const [introRun, setIntroRun] = useState<number | null>(null)
   const introRuns = useRef(0)
+  /** The battle is one to watch, or its rematch: at the show's speed, with no tour over it. */
+  const [showing, setShowing] = useState(false)
   /** The key of the setup the URL holds, as last read or written. */
   const inUrl = useRef(keyOf(fromUrl))
   const session = useRef<Session | null>(null)
@@ -117,6 +121,7 @@ export function ArenaPage({
     setSpec(fromUrl)
     session.current?.client.pause()
     setIntroRun(null)
+    setShowing(false)
     setFight(null)
   }, [fromUrl])
 
@@ -151,10 +156,10 @@ export function ArenaPage({
   )
 
   /**
-   * Loads `next` and plays it at the config's speed; the intro's fight waits paused, at its own
-   * speed, for its guide.
+   * Loads `next` and plays it at the config's speed; a show at the show's; the intro's
+   * fight waits paused, at its own speed, for its guide.
    */
-  const startFight = (next: ArenaFight, intro = false) => {
+  const startFight = (next: ArenaFight, kind: 'fight' | 'show' | 'intro' = 'fight') => {
     writeUrl(next.spec)
     if (session.current === null) {
       const made = createClient()
@@ -165,14 +170,16 @@ export function ArenaPage({
     useArenaView.getState().clearIsolation()
     const { client } = session.current
     client.load(next.bots, next.config, next.rounds)
-    if (intro) client.speed(INTRO_SPEED)
+    if (kind === 'intro') client.speed(INTRO_SPEED)
     else {
       const { arenaSpeed } = useSettings.getState()
-      client.speed(isSpeed(arenaSpeed) ? arenaSpeed : DEFAULT_SPEED)
+      const own = isSpeed(arenaSpeed) ? arenaSpeed : DEFAULT_SPEED
+      client.speed(kind === 'show' ? SHOW_SPEED : own)
       client.play()
     }
     setFight(next)
-    setIntroRun(intro ? ++introRuns.current : null)
+    setIntroRun(kind === 'intro' ? ++introRuns.current : null)
+    setShowing(kind === 'show')
   }
 
   // `?intro=true`, the header's link: the intro's fight starts, and the URL takes its setup, so
@@ -181,14 +188,23 @@ export function ArenaPage({
     if (search.intro !== true) return
     const next = introFight()
     setSpec(next.spec)
-    startFight(next, true)
+    startFight(next, 'intro')
   }, [search.intro])
+
+  // `?watch=true`, the home page's button: the same, with a battle to watch, playing at once.
+  useEffect(() => {
+    if (search.watch !== true) return
+    const next = showFight()
+    setSpec(next.spec)
+    startFight(next, 'show')
+  }, [search.watch])
 
   const exit = () => {
     session.current?.client.pause()
     // A battle the tour's last step showed on: the tour is done.
-    if (tour.open && introRun === null) tour.dismiss()
+    if (tour.open && introRun === null && !showing) tour.dismiss()
     setIntroRun(null)
+    setShowing(false)
     setFight(null)
   }
 
@@ -204,7 +220,7 @@ export function ArenaPage({
     const spec =
       fixed === null ? from.spec : { ...from.spec, config: { ...from.spec.config, seed } }
     if (spec !== from.spec) setSpec(spec)
-    startFight({ ...from, spec, config: { ...from.config, seed } })
+    startFight({ ...from, spec, config: { ...from.config, seed } }, showing ? 'show' : 'fight')
   }
 
   const intro: IntroRun | undefined =
@@ -217,10 +233,10 @@ export function ArenaPage({
           log={session.current.log}
           fight={fight}
           onExit={exit}
-          onRematch={() => startFight(fight)}
+          onRematch={() => startFight(fight, showing ? 'show' : 'fight')}
           onNewSeed={() => newSeed(fight)}
           intro={intro}
-          coach={tour.open && <WatchStep onDismiss={tour.dismiss} />}
+          coach={tour.open && !showing && <WatchStep onDismiss={tour.dismiss} />}
         />
       </Suspense>
     )

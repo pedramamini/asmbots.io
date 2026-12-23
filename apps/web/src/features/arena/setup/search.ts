@@ -19,12 +19,19 @@ export interface ArenaSearch {
   readonly w?: WeightClassSlug | undefined
   /** The guided demo: the header's `intro` link (`?intro=true`). The page drops it once it runs. */
   readonly intro?: true | undefined
+  /** A battle to watch: the home page's button (`?watch=true`). Dropped once it runs, as `intro`. */
+  readonly watch?: true | undefined
 }
 
 const COUNTS = ['seed', 'cycles', 'rounds', 'procs', 'spacing'] as const
 
 /** A weight class's slug, written out: `@asmbots/protocol`'s classes would ride the entry. */
 const WEIGHT = /^(?:light|middle|heavy)weight$|^super-heavy$/
+
+/** Whether a flag of the query is set. */
+function isOn(value: unknown): boolean {
+  return value === true || value === 1 || value === '' || value === '1'
+}
 
 /**
  * The route's `validateSearch`: the fields of `raw` that have their type. A count is a whole
@@ -36,9 +43,8 @@ export function validateArenaSearch(raw: Record<string, unknown>): ArenaSearch {
   if (typeof raw.b === 'string' && raw.b !== '') search.b = raw.b
   if (typeof raw.w === 'string' && WEIGHT.test(raw.w)) search.w = raw.w as WeightClassSlug
   // `?intro=true` from the link; `?intro`, `?intro=1` typed by hand.
-  if (raw.intro === true || raw.intro === 1 || raw.intro === '' || raw.intro === '1') {
-    search.intro = true
-  }
+  if (isOn(raw.intro)) search.intro = true
+  if (isOn(raw.watch)) search.watch = true
   for (const key of COUNTS) {
     const value = raw[key]
     const n = typeof value === 'string' && /^\d{1,16}$/.test(value) ? Number(value) : value

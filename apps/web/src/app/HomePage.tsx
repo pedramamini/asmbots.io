@@ -9,6 +9,7 @@ import {
   Grid2x2,
   type LucideIcon,
   Mountain,
+  Play,
   Trophy,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -139,7 +140,7 @@ const PARTS: readonly Part[] = [
 ]
 
 /**
- * `/` (PRODUCT_SPEC §1): the banner (the name in the imp's bytes, the one line, and the tour),
+ * `/` (PRODUCT_SPEC §1): the banner (the name in a hex dump's bytes, the one line, the tour, and `watch a battle`),
  * how the game works with its art (`HowItWorks`, the parts of the site at its head), then the
  * main hill's top 10, its recent matches, and the next championship, read from the API; until
  * each read lands its panel holds a skeleton. The championship's `enter` takes one of my bots
@@ -157,7 +158,7 @@ export function HomePage() {
   )
 }
 
-/** The name drawn in a hex dump's bytes, the name and the one line, and the tour. */
+/** The name drawn in a hex dump's bytes, the name and the one line, the tour, and a battle to watch. */
 function Banner() {
   const openTour = useBoot((state) => state.openTour)
   return (
@@ -189,6 +190,20 @@ function Banner() {
             six steps, then a guided first battle. or read{' '}
             <DocsLink to="start-here">start here</DocsLink>.
           </span>
+          {/* The page's one call to action: a phone gets it first, the width of the banner. */}
+          <Link
+            to="/arena"
+            search={{ watch: true }}
+            className={cx(
+              'order-first flex h-12 w-full items-center justify-center gap-3 rounded-sm border',
+              'border-accent bg-accent-25 px-6 text-modal-title text-bright uppercase select-none',
+              'transition-colors duration-120 ease-out hover:bg-accent-45 sm:order-none sm:w-auto',
+              'focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent',
+            )}
+          >
+            <Play aria-hidden="true" className="size-4.5 fill-current" />
+            watch a battle
+          </Link>
         </div>
       </div>
     </section>

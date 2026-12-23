@@ -79,6 +79,10 @@ describe('HomePage', () => {
     expect(within(parts).getByRole('link', { name: 'llms.txt' }).getAttribute('href')).toBe(
       '/llms.txt',
     )
+    const banner = screen.getByRole('region', { name: 'ASM BOTS' })
+    expect(within(banner).getByRole('link', { name: 'watch a battle' }).getAttribute('href')).toBe(
+      '/arena?watch=true',
+    )
     // No demo battle: nothing on the page plays.
     expect(screen.queryByRole('region', { name: 'live demo' })).toBeNull()
     expect(document.querySelector('canvas')).toBeNull()

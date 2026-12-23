@@ -846,3 +846,29 @@ describe('the intro', () => {
     await settle()
   })
 })
+
+describe('a battle to watch', () => {
+  const inBattle = () => screen.findByRole('region', { name: 'arena' })
+
+  it('plays four bots at once, with no tour over it, and leaves its setup in the URL', async () => {
+    const { router, client } = await renderArena('/arena?watch=true', fakeClient(), inBattle)
+    expect(client.load).toHaveBeenCalledTimes(1)
+    const [bots, config] = client.load.mock.calls[0] as unknown as [
+      { name: string }[],
+      { maxCycles: number; seed: number },
+    ]
+    expect(bots).toHaveLength(4)
+    expect(config.maxCycles).toBe(200_000)
+    expect(client.speed).toHaveBeenCalledWith(100)
+    expect(client.play).toHaveBeenCalledTimes(1)
+    expect(markOf('arena-watch')).toBeNull()
+    await waitFor(() => expect(search(router)).toContain(`&seed=${config.seed}&cycles=200000`))
+    expect(search(router)).not.toContain('watch')
+    // Leaving it does not end the tour, and the setup holds its bots.
+    const battle = screen.getByRole('region', { name: 'arena' })
+    fireEvent.click(within(battle).getByRole('button', { name: 'setup' }))
+    expect(picked()).toEqual(bots.map((bot) => bot.name))
+    expect(useSettings.getState().coachMarksSeen).toEqual([])
+    await settle()
+  })
+})

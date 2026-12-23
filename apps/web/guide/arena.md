@@ -124,6 +124,13 @@ holds the placement 6 s (or until `play now`), plays, points at the events log a
 then offers `pick bots` (the setup, with the intro's bots in) and `done`. About 30 s in all. The
 tour stays out of the intro's battle, and picks up in the setup after it.
 
+The home page's `watch a battle` links to `/arena?watch=true`: `ArenaPage` plays one of `SHOWS`
+(`show.ts`) at once, at 100 cycles a frame, never the same one twice running, and writes its setup
+to the URL. Each is four roster bots of four families, all with images in the arena's own chunk, at
+a seed found by simulation: most of the core is owned by the end, the deaths come apart, and one bot
+is left after 60,000 to 160,000 cycles (10 to 27 s). The tour stays out of it. A change to a roster
+bot or the engine that spoils one fails `test/show.test.ts`: drop that row, or find a new seed.
+
 ## Worker protocol
 
 The Worker (`worker/arena.worker.ts`) is an `ArenaSession` behind `postMessage`. It runs cycles
