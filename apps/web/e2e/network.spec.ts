@@ -43,10 +43,12 @@ test('keeps a replay for good, and the hills and their standings 30 s', async ({
     const fresh = await request.get(path, { headers: { 'Cache-Control': 'no-cache' } })
     expect(fresh.headers().age, path).toBeUndefined()
   }
-  const { matches } = (await (await request.get('/api/hills/main/matches?limit=1')).json()) as {
+  // The newest a stranger may open, a seeded one: other specs submit players' bots to `main`, whose
+  // matches are sealed, and they are the newest once the seed's dates (91 s from its run) are past.
+  const { matches } = (await (await request.get('/api/hills/main/matches?limit=100')).json()) as {
     matches: { match: { replayKey: string | null } }[]
   }
-  const key = matches[0]?.match.replayKey
+  const key = matches.find(({ match }) => match.replayKey !== null)?.match.replayKey
   expect(key).toMatch(/^[0-9a-f]{64}$/)
   const replay = await request.get(`/api/replays/${key}`)
   expect(replay.status()).toBe(200)
