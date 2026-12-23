@@ -17,11 +17,15 @@ import type {
 import { anonymize } from '../hill-privacy'
 import { listBotLabels } from './queries'
 
-/** A duel's record round (`kind` fastest or longest): the match, who won, and the record. */
+/**
+ * A duel's record round (`kind` fastest or longest): the match, who won, and the record. The index
+ * is named because D1's planner scans and sorts every row without it (prod 2026-12-23: 212k rows,
+ * 190 ms a record; 128 rows, 0.5 ms with it).
+ */
 const kills = (kind: 'fastest' | 'longest') =>
   `SELECT m.id AS match_id, m.replay_key, m.hill_id, m.participants_json,
       s.${kind}_winner AS winner, s.${kind}_kill AS value
-    FROM match_stats s JOIN matches m ON m.id = s.match_id
+    FROM match_stats s INDEXED BY match_stats_${kind} JOIN matches m ON m.id = s.match_id
     WHERE s.${kind}_kill IS NOT NULL
       AND m.a_version_id IS NOT NULL AND m.b_version_id IS NOT NULL
     ORDER BY s.${kind}_kill ${kind === 'fastest' ? 'ASC' : 'DESC'}, m.finished_at ASC, m.id
@@ -34,27 +38,31 @@ interface TotalsRow {
   bots: number
   roster_bots: number
   versions: number
-  matches: number
-  melees: number
   challenges: number
   tournaments: number
   championships: number
 }
 
-interface RoundTotalsRow {
+/** A day's finished matches; `day` is null for a result with no finish time. */
+interface MatchDayRow {
+  day: string | null
+  matches: number
   rounds: number
-  deaths: number | null
-  survivals: number | null
-  cycles: number | null
+  melees: number
 }
 
-interface DayRow {
+/** A day's rounds, from `match_stats`; `day` is null as in `MatchDayRow`. */
+interface RoundDayRow {
+  day: string | null
+  deaths: number
+  survivals: number
+  cycles: number
+}
+
+/** What was made on a day. */
+interface MadeDayRow {
   day: string
-  matches?: number
-  rounds?: number
-  deaths?: number
-  cycles?: number
-  n?: number
+  n: number
 }
 
 interface HillStatsRow {
@@ -98,21 +106,10 @@ const emptyDay = (day: string): StatsDay => ({
 
 /** The site in numbers as of `now`. */
 export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStats> {
-  const [
-    totals,
-    roundTotals,
-    sizes,
-    matchDays,
-    roundDays,
-    userDays,
-    botDays,
-    hills,
-    fastest,
-    longest,
-    most,
-  ] = await db.batch<Record<string, unknown>>([
-    db.prepare(
-      `SELECT
+  const [totals, sizes, matchDays, roundDays, userDays, botDays, hills, fastest, longest, most] =
+    await db.batch<Record<string, unknown>>([
+      db.prepare(
+        `SELECT
            (SELECT MIN(created_at) FROM users) AS since,
            (SELECT COUNT(*) FROM users WHERE id NOT IN ('system', 'deleted')) AS users,
            (SELECT COUNT(DISTINCT b.owner_id) FROM bots b JOIN users u ON u.id = b.owner_id
@@ -121,43 +118,37 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
            (SELECT COUNT(*) FROM bots b JOIN users u ON u.id = b.owner_id
              WHERE b.deleted_at IS NULL AND u.id = 'system') AS roster_bots,
            (SELECT COUNT(*) FROM bot_versions) AS versions,
-           (SELECT COUNT(*) FROM matches WHERE result_json IS NOT NULL) AS matches,
-           (SELECT COUNT(*) FROM matches WHERE result_json IS NOT NULL
-             AND json_array_length(participants_json) > 2) AS melees,
            (SELECT COUNT(*) FROM hill_submissions WHERE status = 'finished') AS challenges,
            (SELECT COUNT(*) FROM tournaments WHERE status = 'finished') AS tournaments,
            (SELECT COUNT(*) FROM tournaments WHERE status = 'finished' AND owner_id IS NULL)
              AS championships`,
-    ),
-    db.prepare(
-      `SELECT (SELECT COALESCE(SUM(rounds), 0) FROM matches WHERE result_json IS NOT NULL) AS rounds,
-           SUM(deaths) AS deaths, SUM(survivals) AS survivals, SUM(cycles) AS cycles
-         FROM match_stats`,
-    ),
-    db.prepare(
-      `SELECT v.size, COUNT(*) AS bots FROM bots b JOIN bot_versions v ON v.bot_id = b.id
+      ),
+      db.prepare(
+        `SELECT v.size, COUNT(*) AS bots FROM bots b JOIN bot_versions v ON v.bot_id = b.id
          WHERE b.deleted_at IS NULL
            AND v.version = (SELECT MAX(version) FROM bot_versions WHERE bot_id = b.id)
          GROUP BY v.size ORDER BY v.size`,
-    ),
-    db.prepare(
-      `SELECT substr(finished_at, 1, 10) AS day, COUNT(*) AS matches, SUM(rounds) AS rounds
-         FROM matches WHERE result_json IS NOT NULL AND finished_at IS NOT NULL GROUP BY day`,
-    ),
-    db.prepare(
-      `SELECT day, SUM(deaths) AS deaths, SUM(cycles) AS cycles FROM match_stats
-         WHERE day IS NOT NULL GROUP BY day`,
-    ),
-    db.prepare(
-      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users
+      ),
+      // The site's totals are the sums of these days, so each table is scanned once a read.
+      db.prepare(
+        `SELECT substr(finished_at, 1, 10) AS day, COUNT(*) AS matches, SUM(rounds) AS rounds,
+           SUM(json_array_length(participants_json) > 2) AS melees
+         FROM matches WHERE result_json IS NOT NULL GROUP BY day`,
+      ),
+      db.prepare(
+        `SELECT day, SUM(deaths) AS deaths, SUM(survivals) AS survivals, SUM(cycles) AS cycles
+         FROM match_stats GROUP BY day`,
+      ),
+      db.prepare(
+        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users
          WHERE id NOT IN ('system', 'deleted') GROUP BY day`,
-    ),
-    db.prepare(
-      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM bots
+      ),
+      db.prepare(
+        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM bots
          WHERE deleted_at IS NULL GROUP BY day`,
-    ),
-    db.prepare(
-      `SELECT h.id, h.slug, h.name, h.scoring, h.config_json,
+      ),
+      db.prepare(
+        `SELECT h.id, h.slug, h.name, h.scoring, h.config_json,
            (SELECT COUNT(*) FROM hill_entries e WHERE e.hill_id = h.id) AS entrants,
            (SELECT COUNT(*) FROM matches m WHERE m.hill_id = h.id AND m.result_json IS NOT NULL)
              AS matches,
@@ -168,23 +159,26 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
            k.bot_version_id AS king_id, k.reign
          FROM hills h LEFT JOIN hill_entries k ON k.hill_id = h.id AND k.rank = 1
          ORDER BY h.created_at, h.slug`,
-    ),
-    db.prepare(kills('fastest')),
-    db.prepare(kills('longest')),
-    db.prepare(
-      // `version_stats` keeps each version's finished matches (0017), so this reads a row a
-      // version, not every match's participants (prod 2026-12-20: 600k rows, 320 ms a read).
-      `SELECT MAX(v.id) AS version_id, SUM(s.matches) AS n
+      ),
+      db.prepare(kills('fastest')),
+      db.prepare(kills('longest')),
+      db.prepare(
+        // `version_stats` keeps each version's finished matches (0017), so this reads a row a
+        // version, not every match's participants (prod 2026-12-20: 600k rows, 320 ms a read).
+        `SELECT MAX(v.id) AS version_id, SUM(s.matches) AS n
          FROM version_stats s
          JOIN bot_versions v ON v.id = s.version_id JOIN bots b ON b.id = v.bot_id
          WHERE b.deleted_at IS NULL
          GROUP BY v.bot_id ORDER BY n DESC, v.bot_id LIMIT 1`,
-    ),
-  ])
+      ),
+    ])
   const rows = <T>(result: D1Result<Record<string, unknown>> | undefined) =>
     (result?.results ?? []) as unknown as T[]
   const t = rows<TotalsRow>(totals)[0] as TotalsRow
-  const r = rows<RoundTotalsRow>(roundTotals)[0] as RoundTotalsRow
+  const played = rows<MatchDayRow>(matchDays)
+  const fought = rows<RoundDayRow>(roundDays)
+  const sum = <R>(list: readonly R[], of: (row: R) => number) =>
+    list.reduce((total, row) => total + of(row), 0)
   const hillRows = rows<HillStatsRow>(hills)
   const fastestKill = rows<KillRow>(fastest)[0]
   const longestFight = rows<KillRow>(longest)[0]
@@ -230,14 +224,14 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     }
     return row
   }
-  for (const d of rows<DayRow>(matchDays)) {
-    Object.assign(dayOf(d.day), { matches: d.matches ?? 0, rounds: d.rounds ?? 0 })
+  for (const d of played) {
+    if (d.day !== null) Object.assign(dayOf(d.day), { matches: d.matches, rounds: d.rounds })
   }
-  for (const d of rows<DayRow>(roundDays)) {
-    Object.assign(dayOf(d.day), { deaths: d.deaths ?? 0, cycles: d.cycles ?? 0 })
+  for (const d of fought) {
+    if (d.day !== null) Object.assign(dayOf(d.day), { deaths: d.deaths, cycles: d.cycles })
   }
-  for (const d of rows<DayRow>(userDays)) dayOf(d.day).users = d.n ?? 0
-  for (const d of rows<DayRow>(botDays)) dayOf(d.day).bots = d.n ?? 0
+  for (const d of rows<MadeDayRow>(userDays)) dayOf(d.day).users = d.n
+  for (const d of rows<MadeDayRow>(botDays)) dayOf(d.day).bots = d.n
 
   const label = (id: string | null): BotLabel | null =>
     id === null ? null : (labels.get(id) ?? null)
@@ -251,12 +245,12 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     rosterBots: t.roster_bots,
     versions: t.versions,
     sizes: rows<{ size: number; bots: number }>(sizes),
-    matches: t.matches,
-    melees: t.melees,
-    rounds: r.rounds,
-    deaths: r.deaths ?? 0,
-    survivals: r.survivals ?? 0,
-    cycles: r.cycles ?? 0,
+    matches: sum(played, (d) => d.matches),
+    melees: sum(played, (d) => d.melees),
+    rounds: sum(played, (d) => d.rounds),
+    deaths: sum(fought, (d) => d.deaths),
+    survivals: sum(fought, (d) => d.survivals),
+    cycles: sum(fought, (d) => d.cycles),
     challenges: t.challenges,
     tournaments: t.tournaments,
     championships: t.championships,

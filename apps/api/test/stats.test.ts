@@ -260,6 +260,21 @@ describe('GET /api/stats', () => {
     expect((await stats()).cycles).toBe(before.cycles)
   })
 
+  it('counts a result with no finish time in the totals and in no day', async () => {
+    await env.KV.delete(STATS_KEY)
+    const before = await stats()
+    await env.DB.prepare("UPDATE matches SET finished_at = NULL WHERE id = 'm4'").run()
+    await env.KV.delete(STATS_KEY)
+    const after = await stats()
+    const played = (s: typeof before) => s.days.reduce((n, d) => n + d.matches, 0)
+    expect(after.matches).toBe(before.matches)
+    expect(after.rounds).toBe(before.rounds)
+    expect(played(after)).toBe(played(before) - 1)
+    await env.DB.prepare(
+      "UPDATE matches SET finished_at = '2026-09-03T14:00:00.000Z' WHERE id = 'm4'",
+    ).run()
+  })
+
   it('answers from KV for 5 minutes, then serves that copy while it reads again once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-01T00:00:00.000Z'))
