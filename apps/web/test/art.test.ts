@@ -3,7 +3,9 @@ import { fillsScreen, hasFooter } from '../src/app/Frame'
 import { arenaFloor, bracket, chart, disk, manual, summit, terminal } from '../src/art/banners'
 import { BOT_NAMES, BOTS } from '../src/art/bots'
 import { BRIGHT, ditherCells, LIT, OFF, ON, type Scene } from '../src/art/dither'
-import { bandBytes, litCells } from '../src/art/HexBand'
+import { EGGS } from '../src/art/eggs'
+import { BIO, bandBytes, litCells } from '../src/art/HexBand'
+import { shuffled } from '../src/art/rewrite'
 import { tracePoints } from '../src/art/ScopeTrace'
 import {
   botPortrait,
@@ -16,6 +18,7 @@ import {
   ridgeHeight,
   trophy,
 } from '../src/art/scenes'
+import { WRITERS } from '../src/art/writers'
 
 /** The share of a plate's cells that are not off. */
 function coverage(scene: Scene, cols: number, rows: number): number {
@@ -193,6 +196,50 @@ describe('bandBytes', () => {
     const text = dimText('ASM', 200)
     expect(text.match(/Built\0by/g)).toHaveLength(1)
     expect(text).toMatch(/foosball\0skills\.\0+$/)
+  })
+})
+
+describe("the hex band's other messages", () => {
+  it('each fit the wide band, whole', () => {
+    const room = litCells('ASM BOTS', 64)
+      .flat()
+      .filter((on) => !on).length
+    for (const { text } of EGGS) {
+      expect(text.length).toBeLessThanOrEqual(room)
+      // Near full: a short one would leave the core bare.
+      expect(text.length).toBeGreaterThan(room * 0.8)
+      // One byte a character.
+      expect([...text].every((char) => char.charCodeAt(0) < 256)).toBe(true)
+    }
+  })
+
+  it('each draw the letters in bytes of their own', () => {
+    expect(new Set([BIO, ...EGGS].map(({ lit }) => lit.join(' '))).size).toBe(EGGS.length + 1)
+    for (const egg of EGGS) {
+      const lit = bandBytes('ASM', 24, egg)
+        .flat()
+        .filter((cell) => cell.on)
+      expect(lit[0]?.byte).toBe(egg.lit[0] as string)
+      expect(lit.every(({ byte }) => /^[0-9A-F]{2}$/.test(byte) && egg.lit.includes(byte))).toBe(
+        true,
+      )
+    }
+  })
+
+  it('are written by patterns that reach every cell, first to last, on both bands', () => {
+    for (const [name, writer] of Object.entries(WRITERS)) {
+      for (const cols of [64, 24]) {
+        const when = writer(cols, 11, () => 0.5)
+        expect(when).toHaveLength(cols * 11)
+        expect(when.every((at) => at >= 0 && at <= 1)).toBe(true)
+        if (name === 'dwarf') expect(new Set(when).size).toBe(when.length)
+      }
+    }
+  })
+
+  it('are dealt in a random order that loses none', () => {
+    expect(shuffled([1, 2, 3, 4], () => 0)).toEqual([2, 3, 4, 1])
+    expect(new Set(shuffled(EGGS))).toEqual(new Set(EGGS))
   })
 })
 

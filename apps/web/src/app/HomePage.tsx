@@ -143,7 +143,7 @@ const PARTS: readonly Part[] = [
  * how the game works with its art (`HowItWorks`, the parts of the site at its head), then the
  * main hill's top 10, its recent matches, and the next championship, read from the API; until
  * each read lands its panel holds a skeleton. The championship's `enter` takes one of my bots
- * while its entries are open. Nothing on the page moves (DESIGN_SYSTEM §10).
+ * while its entries are open. Nothing on the page moves but the banner's bytes (DESIGN_SYSTEM §10).
  */
 export function HomePage() {
   return (
@@ -157,7 +157,7 @@ export function HomePage() {
   )
 }
 
-/** The name drawn in the imp's bytes, the name and the one line, and the tour. */
+/** The name drawn in a hex dump's bytes, the name and the one line, and the tour. */
 function Banner() {
   const openTour = useBoot((state) => state.openTour)
   return (

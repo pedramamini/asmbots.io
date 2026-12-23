@@ -1,4 +1,6 @@
-import { cx } from '@asmbots/ui'
+import { cx, useReducedMotion } from '@asmbots/ui'
+import { useEffect, useRef } from 'react'
+import { useSeen } from '../features/arena/demo/seen'
 
 /** A 5 × 7 face for the letters the bands spell, a row a string, `#` lit. */
 const GLYPHS: Readonly<Record<string, readonly string[]>> = {
@@ -10,9 +12,6 @@ const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
   ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
 }
-
-/** The imp's bytes, `movsw` then `nop`: what the lit cells hold, as if it had copied itself there. */
-const IMP = ['A5', '90'] as const
 
 const ROWS = 11
 const PAD_ROWS = 2
@@ -35,35 +34,58 @@ export function litCells(word: string, cols: number): boolean[][] {
   )
 }
 
+/** What a band holds: the bytes in its letters, over and over, and the text in the bytes around them. */
+export interface Message {
+  lit: readonly string[]
+  text: string
+}
+
 /**
- * What the unlit cells spell for anyone who decodes them: a byline, then Pedram's bio. Once through,
- * no repeat; the widest band (64 bytes a row) ends partway into the second paragraph.
+ * The message each visit opens on, and the only one under reduced motion: a byline, then Pedram's
+ * bio. The widest band (64 bytes a row) ends partway into the second paragraph. Its letters are the
+ * imp's bytes, `movsw` then `nop`, as if it had copied itself there. The rest are in `eggs.ts`.
  */
-const BIO =
-  'Built by Pedram with Maestro (RunMaestro.ai). Security researcher, bug bounty pioneer, published ' +
-  'author, founder, investor, advisor, local business owner, and hacker of all things. Strong ' +
-  "background in reverse engineering and creative problem-solving skills. I've presented a variety " +
-  'of research at security conferences such as BlackHat, DefCon, RECon, Ekoparty, Microsoft ' +
-  'Bluehat, ShmooCon, ToorCon, Virus Bulletin; and taught numerous sold-out courses on reverse ' +
-  'engineering.\n\nSpecialties: reverse engineering, software engineering, management, public ' +
-  'speaking, cloud architecture, amazing ping pong and foosball skills.'
+export const BIO: Message = {
+  lit: ['A5', '90'],
+  text:
+    'Built by Pedram with Maestro (RunMaestro.ai). Security researcher, bug bounty pioneer, published ' +
+    'author, founder, investor, advisor, local business owner, and hacker of all things. Strong ' +
+    "background in reverse engineering and creative problem-solving skills. I've presented a variety " +
+    'of research at security conferences such as BlackHat, DefCon, RECon, Ekoparty, Microsoft ' +
+    'Bluehat, ShmooCon, ToorCon, Virus Bulletin; and taught numerous sold-out courses on reverse ' +
+    'engineering.\n\nSpecialties: reverse engineering, software engineering, management, public ' +
+    'speaking, cloud architecture, amazing ping pong and foosball skills.',
+}
 
-/** The bio as bytes, `00` for each space and line break, so the words read as C strings. */
-const BIO_BYTES = [...BIO.replace(/\s/g, '\0')].map((char) =>
-  char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'),
-)
+/** A text as bytes, `00` for each space and line break, so the words read as C strings. */
+function textBytes(text: string): string[] {
+  return [...text.replace(/[ \n]/g, '\0')].map((char) =>
+    char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'),
+  )
+}
 
-/** Each cell's byte and whether it is lit: the imp's bytes in the letters, the bio once through around them, then the empty core's zeros. */
-export function bandBytes(word: string, cols: number): { byte: string; on: boolean }[][] {
-  let imp = 0
-  let bio = 0
+/**
+ * Each cell's byte and whether it is lit: the message's bytes in the letters, its text once through
+ * around them, then the empty core's zeros.
+ */
+export function bandBytes(
+  word: string,
+  cols: number,
+  { lit, text }: Message = BIO,
+): { byte: string; on: boolean }[][] {
+  const bytes = textBytes(text)
+  let letter = 0
+  let dim = 0
   return litCells(word, cols).map((row) =>
     row.map((on) => ({
-      byte: (on ? IMP[imp++ % IMP.length] : BIO_BYTES[bio++]) ?? '00',
+      byte: (on ? lit[letter++ % lit.length] : bytes[dim++]) ?? '00',
       on,
     })),
   )
 }
+
+/** How long a message stays before the next one is written over it. */
+const HOLD_MS = 9000
 
 export interface HexBandProps {
   /** What the lit bytes spell: letters of `ASM BOTS`. */
@@ -76,14 +98,47 @@ export interface HexBandProps {
 }
 
 /**
- * A core dump whose lit bytes spell a word (DESIGN_SYSTEM §10): the imp's `A5 90` copied into
- * the shape of the letters, the dim bytes around them a bio in ASCII. SVG text in the tokens, so it follows
- * the theme with no script; drawing, not content, so hidden from assistive tech.
+ * A core dump whose lit bytes spell a word (DESIGN_SYSTEM §10), the dim bytes around them a message
+ * in ASCII. While it is on screen a warrior's pattern writes the next message over it now and then
+ * (`rewrite.ts`, on the DOM, past React, whose own cells never change); under reduced motion it
+ * holds still. SVG text in the tokens, so it follows the theme; drawing, not content, so hidden
+ * from assistive tech.
  */
 export function HexBand({ word, cols = 64, base = 0x0400, className }: HexBandProps) {
+  const svg = useRef<SVGSVGElement>(null)
+  const seen = useSeen(svg)
+  const reduced = useReducedMotion()
+  const moving = seen && !reduced
+  useEffect(() => {
+    if (!moving) return
+    let live = true
+    let finish = () => {}
+    let timer = 0
+    const hold = () => {
+      timer = window.setTimeout(async () => {
+        // A chunk that does not load (offline, a new deploy) leaves the band as it is.
+        const loaded = await import('./rewrite').catch(() => null)
+        if (!live || loaded === null || svg.current === null) return
+        // Each row's first span is its address.
+        const cells = [...svg.current.querySelectorAll<SVGElement>('tspan + tspan')]
+        const compose = (message: Message) =>
+          bandBytes(word, cols, message)
+            .flat()
+            .map((cell) => cell.byte)
+        finish = loaded.rewrite(cells, cols, compose, hold)
+      }, HOLD_MS)
+    }
+    hold()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+      finish()
+    }
+  }, [moving, word, cols])
   const cells = bandBytes(word, cols)
   return (
     <svg
+      ref={svg}
       viewBox={`0 0 ${ADDRESS_WIDTH + cols * BYTE_WIDTH} ${ROWS * ROW_HEIGHT + 4}`}
       aria-hidden
       className={cx('block h-auto w-full font-mono', className)}

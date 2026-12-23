@@ -38,7 +38,7 @@ about 5% over its page, so what grows one is a choice, made here and in `BUDGETS
 | `/stats/leaderboard` | 177.0 KB | 185 KB | the badge catalog and its 8 × 8 glyphs |
 | `/settings` | 183.5 KB | 195 KB | |
 | `/embed/arena` | 221.0 KB | 225 KB | |
-| / art, after paint | 12.2 KB | 14 KB | `src/art`: the dither plates, the 24 dither bots, the schematic, the scope trace, the hex band (DESIGN_SYSTEM §10) |
+| / art, after paint | 13.2 KB | 14 KB | `src/art`: the dither plates, the 24 dither bots, the schematic, the scope trace, the hex band (DESIGN_SYSTEM §10); its other messages and their writers load when the first is due |
 | site footer, after paint | 7.9 KB | 10 KB | every page that scrolls; the dither scenes and the 24 bots it shares with the art |
 | 404 live imp, after the shell | 35.7 KB | 37 KB | the 404 page's imp: the arena's renderer and client; 36 until the arena's battle view went lazy and split two small shared modules into chunks of their own (+0.6 KB of chunk overhead) |
 | arena Worker, at the first fight | 14.2 KB | 20 KB | |

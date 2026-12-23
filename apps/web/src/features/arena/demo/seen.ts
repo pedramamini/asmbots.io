@@ -10,7 +10,7 @@ function subscribeVisibility(changed: () => void): () => void {
  * Whether anyone can see `ref`'s element: the tab is visible and the element is on screen.
  * Where there is no `IntersectionObserver`, it counts as on screen.
  */
-export function useSeen(ref: RefObject<HTMLElement | null>): boolean {
+export function useSeen(ref: RefObject<Element | null>): boolean {
   const visible = useSyncExternalStore(
     subscribeVisibility,
     () => document.visibilityState !== 'hidden',
