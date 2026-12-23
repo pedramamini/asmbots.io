@@ -4,8 +4,8 @@ import { arenaFloor, bracket, chart, disk, manual, summit, terminal } from '../s
 import { BOT_NAMES, BOTS } from '../src/art/bots'
 import { BRIGHT, ditherCells, LIT, OFF, ON, type Scene } from '../src/art/dither'
 import { EGGS } from '../src/art/eggs'
+import { reel, shuffled } from '../src/art/flaps'
 import { BIO, bandBytes, litCells } from '../src/art/HexBand'
-import { shuffled } from '../src/art/rewrite'
 import { tracePoints } from '../src/art/ScopeTrace'
 import {
   botPortrait,
@@ -18,7 +18,6 @@ import {
   ridgeHeight,
   trophy,
 } from '../src/art/scenes'
-import { WRITERS } from '../src/art/writers'
 
 /** The share of a plate's cells that are not off. */
 function coverage(scene: Scene, cols: number, rows: number): number {
@@ -226,15 +225,15 @@ describe("the hex band's other messages", () => {
     }
   })
 
-  it('are written by patterns that reach every cell, first to last, on both bands', () => {
-    for (const [name, writer] of Object.entries(WRITERS)) {
-      for (const cols of [64, 24]) {
-        const when = writer(cols, 11, () => 0.5)
-        expect(when).toHaveLength(cols * 11)
-        expect(when.every((at) => at >= 0 && at <= 1)).toBe(true)
-        if (name === 'dwarf') expect(new Set(when).size).toBe(when.length)
-      }
-    }
+  it('turn up a digit a flap, and land on their byte', () => {
+    expect([4, 3, 2, 1, 0].map((flaps) => reel('A2', flaps))).toEqual([
+      '6E',
+      '7F',
+      '80',
+      '91',
+      'A2',
+    ])
+    expect(reel('00', 9)).toBe('77')
   })
 
   it('are dealt in a random order that loses none', () => {

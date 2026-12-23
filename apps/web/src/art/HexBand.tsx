@@ -84,9 +84,6 @@ export function bandBytes(
   )
 }
 
-/** How long a message stays before the next one is written over it. */
-const HOLD_MS = 9000
-
 export interface HexBandProps {
   /** What the lit bytes spell: letters of `ASM BOTS`. */
   word: string
@@ -99,8 +96,8 @@ export interface HexBandProps {
 
 /**
  * A core dump whose lit bytes spell a word (DESIGN_SYSTEM §10), the dim bytes around them a message
- * in ASCII. While it is on screen a warrior's pattern writes the next message over it now and then
- * (`rewrite.ts`, on the DOM, past React, whose own cells never change); under reduced motion it
+ * in ASCII. While it is on screen it is a split-flap board, its cells always turning over
+ * (`flaps.ts`, on the DOM, past React, whose own cells never change); under reduced motion it
  * holds still. SVG text in the tokens, so it follows the theme; drawing, not content, so hidden
  * from assistive tech.
  */
@@ -112,27 +109,23 @@ export function HexBand({ word, cols = 64, base = 0x0400, className }: HexBandPr
   useEffect(() => {
     if (!moving) return
     let live = true
-    let finish = () => {}
-    let timer = 0
-    const hold = () => {
-      timer = window.setTimeout(async () => {
-        // A chunk that does not load (offline, a new deploy) leaves the band as it is.
-        const loaded = await import('./rewrite').catch(() => null)
-        if (!live || loaded === null || svg.current === null) return
-        // Each row's first span is its address.
-        const cells = [...svg.current.querySelectorAll<SVGElement>('tspan + tspan')]
-        const compose = (message: Message) =>
+    let stop = () => {}
+    const start = async () => {
+      // A chunk that does not load (offline, a new deploy) leaves the band as it is.
+      const loaded = await import('./flaps').catch(() => null)
+      if (!live || loaded === null || svg.current === null) return
+      stop = loaded.flapBoard(
+        [...svg.current.querySelectorAll<SVGElement>('[data-byte]')],
+        (message) =>
           bandBytes(word, cols, message)
             .flat()
-            .map((cell) => cell.byte)
-        finish = loaded.rewrite(cells, cols, compose, hold)
-      }, HOLD_MS)
+            .map((cell) => cell.byte),
+      )
     }
-    hold()
+    start()
     return () => {
       live = false
-      window.clearTimeout(timer)
-      finish()
+      stop()
     }
   }, [moving, word, cols])
   const cells = bandBytes(word, cols)
@@ -145,19 +138,24 @@ export function HexBand({ word, cols = 64, base = 0x0400, className }: HexBandPr
       fontSize={10}
     >
       {cells.map((row, r) => (
-        <text key={r} y={(r + 1) * ROW_HEIGHT} className="fill-dim">
-          <tspan x={0}>{(base + r * cols).toString(16).toUpperCase().padStart(4, '0')}</tspan>
+        <g key={r} className="fill-dim">
+          <text y={(r + 1) * ROW_HEIGHT}>
+            {(base + r * cols).toString(16).toUpperCase().padStart(4, '0')}
+          </text>
+          {/* A text a byte, not a span: a span cannot fold. */}
           {row.map(({ byte, on }, c) => (
-            <tspan
+            <text
               key={c}
+              data-byte
               x={ADDRESS_WIDTH + c * BYTE_WIDTH}
+              y={(r + 1) * ROW_HEIGHT}
               className={on ? 'fill-accent-fg' : undefined}
               fillOpacity={on ? 1 : 0.55}
             >
               {byte}
-            </tspan>
+            </text>
           ))}
-        </text>
+        </g>
       ))}
     </svg>
   )
