@@ -292,8 +292,9 @@ async function submission(c: Context<AppEnv>): Promise<Response> {
 }
 
 /**
- * A hill read cached at the edge (`edgeCached`) with no player named, every reader's copy; a
- * signed-in reader's own bots named in it after, and that answer kept by their browser alone.
+ * A hill read cached at the edge (`edgeCached`) with no player but a king named, every reader's
+ * copy; a signed-in reader's own bots named in it after, and that answer kept by their browser
+ * alone.
  */
 async function hillCached(c: Context<AppEnv>, read: () => Promise<object>): Promise<Response> {
   const shared = await edgeCached(c, HILLS_CACHE_SECONDS, async () =>
@@ -307,8 +308,8 @@ async function hillCached(c: Context<AppEnv>, read: () => Promise<object>): Prom
 }
 
 /**
- * Every read names a player's bot's owner `anonymous` (`hill-privacy.ts`), except to that owner, and
- * gives a hill match's replay key only to an owner of every player bot in it.
+ * Every read names a player's bot's owner `anonymous` (`hill-privacy.ts`), except to that owner and
+ * in a king's standing, and gives a hill match's replay key only to an owner of every player bot in it.
  * `GET /api/hills`: every hill, its entrant count, and its king.
  * `GET /api/hills/overview`: every hill's scores in rank order, matches, challenges, crowns, and
  * last change, and the newest board changes on any hill (`db/hill-overview.ts`). Before `/:slug`,

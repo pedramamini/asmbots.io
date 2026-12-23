@@ -1,7 +1,7 @@
 /**
  * The anonymous hill and its sealed code (`src/hill-privacy.ts`, migration 0018): a player's bot
  * that takes a crown goes private and gets its owner's choice back when it loses it; hill reads
- * name no player but to the owner; a hill match's replay and inputs go to no one else.
+ * name no player but the king's, and to the owner their own; a hill match's replay and inputs go to no one else.
  */
 import { runDurableObjectAlarm } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -17,7 +17,9 @@ import {
 } from '@asmbots/protocol'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { applySeed, buildSeed, type SeedHill } from '../src/db/seed'
+import { readSiteStats } from '../src/db/stats'
 import { runnerOf } from '../src/do/runner'
+import { anonymize } from '../src/hill-privacy'
 import { send, signIn } from './fake-auth'
 import { Jar } from './jar'
 
@@ -112,20 +114,42 @@ describe('a crowned bot', () => {
 })
 
 describe('the anonymous hill', () => {
-  it('names no player to a stranger, in the standings, the list, and the matches', async () => {
+  it('names the king’s owner to a stranger, in the standings and the list, but not in the matches', async () => {
     const detail = parse(
       HillDetail,
       await (await send(new Jar(), '/api/hills/secret', FRESH)).json(),
       'the hill',
     )
     expect(detail.standings.map((s) => [s.bot.name, s.bot.owner, s.bot.author])).toEqual([
-      ['Loop', 'anonymous', null],
+      ['Loop', 'alice', loop.version.author],
       ['Halt', 'system', 'ASM Bots'],
     ])
     const list = parse(HillList, await (await send(new Jar(), '/api/hills', FRESH)).json(), 'hills')
-    expect(list.hills[0]?.king?.bot.owner).toBe('anonymous')
+    expect(list.hills[0]?.king?.bot.owner).toBe('alice')
     const text = await (await send(bob, '/api/hills/secret/matches')).text()
     expect(text).not.toMatch(/alice/)
+  })
+
+  it('names the king’s owner in the stats', async () => {
+    const { hills } = await readSiteStats(env.DB, new Date())
+    expect(hills.find((h) => h.slug === 'secret')?.king?.owner).toBe('alice')
+  })
+
+  it('names no player under the king, and the king again in a shared copy', () => {
+    const at = (rank: number, owner: string) => ({
+      entry: { rank },
+      bot: { botId: `b${rank}`, versionId: `v${rank}`, owner, author: owner },
+    })
+    const board = { standings: [at(1, 'alice'), at(2, 'bob'), at(3, 'system')] }
+    const owners = (b: typeof board) => b.standings.map((s) => [s.bot.owner, s.bot.author])
+    const shared = anonymize(board, null)
+    const named = [
+      ['alice', 'alice'],
+      ['anonymous', null],
+      ['system', 'system'],
+    ]
+    expect(owners(shared)).toEqual(named)
+    expect(owners(anonymize(shared, { handle: 'carol', bots: new Set() }))).toEqual(named)
   })
 
   it('names the owner’s own bot to them', async () => {

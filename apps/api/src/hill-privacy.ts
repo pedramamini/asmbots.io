@@ -1,8 +1,8 @@
 /**
- * The anonymous hill and its sealed code (PRODUCT_SPEC §5): a hill read names no player, and a
- * hill match's replay, inputs, and live start go only to a reader who owns every player bot in
- * it. The house's roster bots are open source, so a hill names them and counts them as anyone's.
- * The reader sees their own bots as theirs.
+ * The anonymous hill and its sealed code (PRODUCT_SPEC §5): a hill read names no player but its
+ * king's owner, and a hill match's replay, inputs, and live start go only to a reader who owns
+ * every player bot in it. The house's roster bots are open source, so a hill names them and counts
+ * them as anyone's. The reader sees their own bots as theirs.
  */
 import {
   ANONYMOUS_HANDLE,
@@ -58,14 +58,22 @@ function isLabel(value: Record<string, unknown>): boolean {
   )
 }
 
+/** Whether `value` is the `HillStanding` of a hill's king: the crown names its owner to everyone. */
+function isKing(value: Record<string, unknown>): boolean {
+  const entry = value.entry as { rank?: unknown } | null | undefined
+  return typeof entry === 'object' && entry?.rank === 1 && 'bot' in value
+}
+
 /**
- * `value` (a hill read's JSON) with every bot label in it as `hillLabel` shows it to `viewer`.
+ * `value` (a hill read's JSON) with every bot label in it as `hillLabel` shows it to `viewer`, but
+ * a king's standing, which is left as it is.
  * Run with a null viewer for a copy every reader may share, then again with the reader's.
  */
 export function anonymize<T>(value: T, viewer: Viewer | null): T {
   if (Array.isArray(value)) return value.map((v) => anonymize(v, viewer)) as T
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
+  if (isKing(record)) return value
   if (isLabel(record)) return hillLabel(record as unknown as BotLabel, viewer) as T
   return Object.fromEntries(Object.entries(record).map(([k, v]) => [k, anonymize(v, viewer)])) as T
 }

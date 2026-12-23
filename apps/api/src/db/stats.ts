@@ -273,7 +273,7 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
         matches: h.matches,
         challenges: h.challenges,
         crowns: h.crowns,
-        king: anonymize(label(h.king_id), null),
+        king: label(h.king_id),
         reign: h.king_id === null ? null : (h.reign ?? 0),
       }
     }),
@@ -284,7 +284,7 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
         reigning === undefined || label(reigning.king_id) === null
           ? null
           : {
-              bot: anonymize(label(reigning.king_id) as BotLabel, null),
+              bot: label(reigning.king_id) as BotLabel,
               other: null,
               value: reigning.reign ?? 0,
               hill: { slug: reigning.slug, name: reigning.name },

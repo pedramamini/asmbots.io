@@ -31,7 +31,8 @@ export const DELETED_HANDLE = 'deleted'
 
 /**
  * The owner a hill names for a player's bot (PRODUCT_SPEC §5, the anonymous hill): every hill read
- * says it in place of the handle, except to the bot's owner. No one signs in as it.
+ * says it in place of the handle, except to the bot's owner and for the hill's king. No one signs
+ * in as it.
  */
 export const ANONYMOUS_HANDLE = 'anonymous'
 

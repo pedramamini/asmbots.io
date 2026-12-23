@@ -29,8 +29,8 @@ export interface Author {
 
 /**
  * The author of a server bot: its owner, whose profile the link opens. The house reads as
- * `ASM Bots`; a deleted account's bots, and a player's bot on a hill (which names no one but to
- * its owner, PRODUCT_SPEC §5), have no profile.
+ * `ASM Bots`; a deleted account's bots, and a player's bot on a hill (which names no one but its
+ * king and, to them, the reader, PRODUCT_SPEC §5), have no profile.
  */
 export function ownerAuthor(owner: string): Author {
   if (owner === HOUSE_HANDLE) return { name: HOUSE_AUTHOR, handle: HOUSE_HANDLE }

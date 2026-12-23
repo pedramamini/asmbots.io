@@ -52,7 +52,7 @@ describe('crownHolders', () => {
     ])
   })
 
-  it('counts no anonymous king: the hill names only the reader’s own', () => {
+  it('counts no anonymous king', () => {
     const holders = crownHolders([crowned('a', 'anonymous', 4), crowned('b', 'alice', 1)])
     expect(holders.map((h) => h.owner)).toEqual(['alice'])
   })

@@ -210,13 +210,13 @@ describe('DELETE /api/me', () => {
 
     const hill = await send(new Jar(), '/api/hills/gone')
     const { standings } = parse(HillDetail, await hill.json(), 'the hill')
-    // The hill names no player (`hill-privacy.ts`): the deleted account's bot is anonymous there.
+    // The king's owner is named (`hill-privacy.ts`): here the account that keeps deleted users' bots.
     expect(standings.map((s) => s.bot)).toEqual([
       expect.objectContaining({
         botId: bot.id,
         name: '[deleted]',
-        author: null,
-        owner: 'anonymous',
+        author: '[deleted]',
+        owner: 'deleted',
       }),
     ])
     const kept = await env.DB.prepare('SELECT source FROM bot_versions WHERE id = ?')

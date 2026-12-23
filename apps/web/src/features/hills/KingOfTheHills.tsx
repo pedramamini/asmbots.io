@@ -27,7 +27,7 @@ export interface CrownHolder {
 export function crownHolders(hills: readonly HillSummary[]): CrownHolder[] {
   const held = new Map<string, Held[]>()
   for (const h of hills) {
-    // An anonymous king is no one's to count (the hill names only the reader's own).
+    // An anonymous king (an API older than named kings) is no one's to count.
     if (h.king === null || h.king.bot.owner === ANONYMOUS_HANDLE) continue
     const owner = h.king.bot.owner
     held.set(owner, [...(held.get(owner) ?? []), { ...h, king: h.king }])
