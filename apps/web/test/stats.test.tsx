@@ -2,7 +2,7 @@
  * `/stats` (src/features/stats): the day series, the classes and size bins, the short counts; and
  * the page drawing the API's numbers, its charts, its records, and its hills, a failed read too.
  */
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import type { SiteStats, StatsDay } from '@asmbots/protocol'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useDom, window } from '../../../packages/ui/test/dom'
@@ -190,6 +190,9 @@ describe('the series', () => {
 
 describe('the stats page', () => {
   useApiServer(answer('/stats', STATS))
+  // The day the fixture is from: the chart keeps the last 90 days, so its first would age out.
+  beforeEach(() => void setSystemTime(new Date(STATS.at)))
+  afterEach(() => void setSystemTime())
 
   it('shows the headline numbers', async () => {
     await renderAt('/stats', () => <StatsPage />)
