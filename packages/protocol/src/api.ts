@@ -230,11 +230,14 @@ export type OwnBot = z.output<typeof OwnBot>
 export const OwnBotList = z.object({ bots: z.array(OwnBot) })
 export type OwnBotList = z.output<typeof OwnBotList>
 
-/** A user's best place on a hill: their highest-ranked bot version there. */
+/**
+ * A user's best place on a hill: their highest-ranked bot version there. `bot` is null to anyone
+ * but the user when it is not public and not the king: the hill names no player (PRODUCT_SPEC §5).
+ */
 export const HillBest = z.object({
   hill: z.object({ slug: Slug, name: z.string() }),
-  entry: HillEntry,
-  bot: BotLabel,
+  entry: z.omit(HillEntry, { botVersionId: true }),
+  bot: z.nullable(BotLabel),
   /** The hill's entries now: the rank is out of these. */
   entrants: whole('entrants', 1, Number.MAX_SAFE_INTEGER),
 })
@@ -266,14 +269,15 @@ export const UserDay = z.object({
 export type UserDay = z.output<typeof UserDay>
 
 /**
- * A user in numbers (PRODUCT_SPEC §6), over the bots the reader may list: their versions, every
- * finished server match those bots played (hills and tournaments), and the rounds in them. A match
+ * A user in numbers (PRODUCT_SPEC §6), over every living bot they own, private ones too, for every
+ * reader: how many, their versions, every finished server match those bots played (hills and tournaments), and the rounds in them. A match
  * counts once for each of the user's bots in it. W/T/L as the tourney scores a match: most points
  * wins, a shared top ties. `survived` counts the rounds a bot was still running at the end; a
  * match stored without its rounds counts in `matches` only. `lastAt` is the latest version saved
  * or match finished; `days` has a row for each day with any of them, oldest first.
  */
 export const UserStats = z.object({
+  bots: TALLY,
   versions: TALLY,
   matches: TALLY,
   wins: TALLY,
@@ -302,7 +306,7 @@ export type EarnedBadge = z.output<typeof EarnedBadge>
 /**
  * `GET /api/users/:handle`: the user, the bots the reader may list, their best place on each hill
  * (in hill order), their championship results (latest first), their numbers, and their badges
- * (the leaderboard's: at most `STATS_TTL_SECONDS` old, over their public bots).
+ * (the leaderboard's: at most `STATS_TTL_SECONDS` old).
  */
 export const UserDetail = z.object({
   user: User,
@@ -810,7 +814,7 @@ export type StatsRecord = z.output<typeof StatsRecord>
  * `GET /api/stats`: the site in numbers (PRODUCT_SPEC §12). Counts of users (signed in with
  * GitHub), bots (saved, not deleted; `rosterBots` are the house's), and every server match (hill
  * and tournament) and its rounds; `sizes`, the size of each bot's latest version and how many bots
- * are that size; `days`, every day with anything in it, oldest first; each hill; and the records.
+ * are that size, one that is not public at the next power of two up, which is its bar's edge; `days`, every day with anything in it, oldest first; each hill; and the records.
  * `since` is when the database was made. The server reads it again at most every
  * `STATS_TTL_SECONDS`; `at` is when it last did.
  */
@@ -855,7 +859,8 @@ export const STATS_TTL_SECONDS = 300
 
 /**
  * A user on the leaderboard: their rank (null for the house, whose bots are the roster), their
- * public bots (how many, versions, the biggest and smallest by latest size), every server match
+ * bots of every visibility (how many, versions), the biggest and smallest of their public ones by
+ * latest size, every server match
  * of any of their bots (W/T/L, kills, rounds survived, cycles lived), their hills now (entries,
  * kings, best rank), their hill challenges, the championships they entered and won, and their
  * badges.

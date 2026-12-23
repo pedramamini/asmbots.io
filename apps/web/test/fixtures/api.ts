@@ -236,6 +236,7 @@ function duel(
 
 /** A profile's numbers with nothing in them. */
 export const NO_STATS: UserStats = {
+  bots: 0,
   versions: 0,
   matches: 0,
   wins: 0,
@@ -260,6 +261,7 @@ export const SYSTEM: UserDetail = {
     },
   ],
   stats: {
+    bots: 1,
     versions: 2,
     matches: 5,
     wins: 4,

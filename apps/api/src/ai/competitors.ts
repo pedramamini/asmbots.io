@@ -1,8 +1,8 @@
 /**
  * The hill's best bots as the AI mode reads them: a line each for the top entries, and the source
  * of the house's roster bots near the top. The hill is anonymous and its code sealed
- * (`hill-privacy.ts`): a player's bot is `anonymous`, and the model sees only its name, size,
- * record, and `%strategy` line, whatever its visibility.
+ * (`hill-privacy.ts`): a player's bot is `anonymous`, and the model sees only its name and record,
+ * with its size and `%strategy` line when it is public. What the model reads, it may tell anyone.
  */
 import { ANONYMOUS_HANDLE, type Hill, HOUSE_HANDLE } from '@asmbots/protocol'
 
@@ -22,7 +22,8 @@ export interface Competitor {
   readonly rank: number
   readonly name: string
   readonly handle: string
-  readonly size: number
+  /** Its bytes, and its strategy line: null for a bot that is not public. */
+  readonly size: number | null
   readonly strategy: string | null
   readonly wins: number
   readonly ties: number
@@ -35,7 +36,7 @@ interface CompetitorRow {
   rank: number
   name: string
   handle: string
-  size: number
+  size: number | null
   strategy: string | null
   wins: number
   ties: number
@@ -45,7 +46,8 @@ interface CompetitorRow {
 
 const COMPETITORS_SQL = `SELECT e.rank, b.name,
   CASE WHEN u.handle = '${HOUSE_HANDLE}' THEN u.handle ELSE '${ANONYMOUS_HANDLE}' END AS handle,
-  v.size, v.strategy, e.wins, e.ties, e.losses,
+  CASE WHEN b.visibility = 'public' THEN v.size END AS size,
+  CASE WHEN b.visibility = 'public' THEN v.strategy END AS strategy, e.wins, e.ties, e.losses,
   CASE WHEN u.handle = '${HOUSE_HANDLE}' AND b.deleted_at IS NULL THEN v.source END AS source
   FROM hill_entries e
   JOIN bot_versions v ON v.id = e.bot_version_id
@@ -66,7 +68,8 @@ export async function listCompetitors(db: D1Database, hill: Hill): Promise<Compe
 export function competitorLine(c: Competitor): string {
   const record = `${c.wins}-${c.ties}-${c.losses}`
   const strategy = c.strategy ? `: ${c.strategy}` : ''
-  return `#${c.rank} ${c.name} by ${c.handle}, ${c.size} B, W-T-L ${record}${strategy}`
+  const size = c.size === null ? '' : ` ${c.size} B,`
+  return `#${c.rank} ${c.name} by ${c.handle},${size} W-T-L ${record}${strategy}`
 }
 
 /** A competitor's source as the model reads it, or why there is none. */

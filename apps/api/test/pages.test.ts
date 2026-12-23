@@ -197,11 +197,11 @@ describe('a page of data', () => {
     expect(draft.head).not.toContain('My draft')
   })
 
-  it('a profile: its public bots, under the site’s card', async () => {
+  it('a profile: how many bots it has, private ones too, under the site’s card', async () => {
     const profile = await page('/u/pedram')
     expect(profile.title).toBe('ASM BOTS // PROFILE · pedram')
     expect(profile.one('og:title')).toBe('pedram on ASM BOTS')
-    expect(profile.one('og:description')).toMatch(/^0 public bots · joined \d{4}-\d{2}-\d{2}\.$/)
+    expect(profile.one('og:description')).toMatch(/^2 bots · joined \d{4}-\d{2}-\d{2}\.$/)
   })
 })
 

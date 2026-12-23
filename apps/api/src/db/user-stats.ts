@@ -1,8 +1,8 @@
 /**
  * A user in numbers (`GET /api/users/:handle`, PRODUCT_SPEC §6): the bots they made and the
  * versions they saved by day, and every finished server match their bots played, with the rounds
- * in it. Over the bots the reader may list (`publicOnly` for anyone but the user), read in one D1
- * batch. Match numbers come from `version_stats` and `version_days`, kept as each match is stored
+ * in it. Over every living bot they own, whatever its visibility and whoever reads: they are
+ * numbers and days, and name no bot. The leaderboard counts the same bots. Read in one D1 batch. Match numbers come from `version_stats` and `version_days`, kept as each match is stored
  * (migration 0017), never from the matches' JSON.
  */
 import type { UserDay, UserStats } from '@asmbots/protocol'
@@ -34,36 +34,30 @@ interface MatchDayRow {
   wins: number
 }
 
-/** The bots counted: the owner's living ones, and only the public ones for anyone else. */
-export const OWNED = (publicOnly: boolean) =>
-  `b.owner_id = ?1 AND b.deleted_at IS NULL${publicOnly ? " AND b.visibility = 'public'" : ''}`
+/** The bots counted: the owner's living ones. */
+const OWNED = 'b.owner_id = ?1 AND b.deleted_at IS NULL'
 
-/** User `userId`'s numbers, over their public bots when `publicOnly`. */
-export async function readUserStats(
-  db: D1Database,
-  userId: string,
-  publicOnly: boolean,
-): Promise<UserStats> {
-  const owned = OWNED(publicOnly)
+/** User `userId`'s numbers. */
+export async function readUserStats(db: D1Database, userId: string): Promise<UserStats> {
   const [botDays, versionDays, versions, totals, matchDays] = await db.batch<
     Record<string, unknown>
   >([
     db
       .prepare(
-        `SELECT substr(b.created_at, 1, 10) AS day, COUNT(*) AS n FROM bots b WHERE ${owned}
+        `SELECT substr(b.created_at, 1, 10) AS day, COUNT(*) AS n FROM bots b WHERE ${OWNED}
          GROUP BY day`,
       )
       .bind(userId),
     db
       .prepare(
         `SELECT substr(v.created_at, 1, 10) AS day, COUNT(*) AS n
-         FROM bot_versions v JOIN bots b ON b.id = v.bot_id WHERE ${owned} GROUP BY day`,
+         FROM bot_versions v JOIN bots b ON b.id = v.bot_id WHERE ${OWNED} GROUP BY day`,
       )
       .bind(userId),
     db
       .prepare(
         `SELECT v.id, v.created_at FROM bot_versions v JOIN bots b ON b.id = v.bot_id
-         WHERE ${owned}`,
+         WHERE ${OWNED}`,
       )
       .bind(userId),
     db
@@ -73,14 +67,14 @@ export async function readUserStats(
              COALESCE(SUM(s.rounds), 0) AS rounds, COALESCE(SUM(s.survived), 0) AS survived,
              COALESCE(SUM(s.cycles), 0) AS cycles, MAX(s.last_at) AS last_at
            FROM version_stats s JOIN bot_versions v ON v.id = s.version_id
-           JOIN bots b ON b.id = v.bot_id WHERE ${owned}`,
+           JOIN bots b ON b.id = v.bot_id WHERE ${OWNED}`,
       )
       .bind(userId),
     db
       .prepare(
         `SELECT d.day, SUM(d.matches) AS matches, SUM(d.wins) AS wins
            FROM version_days d JOIN bot_versions v ON v.id = d.version_id
-           JOIN bots b ON b.id = v.bot_id WHERE ${owned} GROUP BY d.day`,
+           JOIN bots b ON b.id = v.bot_id WHERE ${OWNED} GROUP BY d.day`,
       )
       .bind(userId),
   ])
@@ -96,7 +90,11 @@ export async function readUserStats(
     }
     return row
   }
-  for (const r of rows<DayRow>(botDays)) dayOf(r.day).bots = r.n
+  let botCount = 0
+  for (const r of rows<DayRow>(botDays)) {
+    dayOf(r.day).bots = r.n
+    botCount += r.n
+  }
   let versionCount = 0
   for (const r of rows<DayRow>(versionDays)) {
     dayOf(r.day).versions = r.n
@@ -124,6 +122,7 @@ export async function readUserStats(
   }
 
   return {
+    bots: botCount,
     versions: versionCount,
     ...out,
     lastAt,

@@ -1,8 +1,10 @@
 /**
  * The leaderboard and the badges (`GET /api/leaderboard`, PRODUCT_SPEC §12): each user's numbers
  * (`PlayerFacts`), read in one D1 batch and summed here, then ranked, then awarded their badges.
- * Bot numbers count a user's public bots; match, hill, and championship numbers count every bot
- * they own, since those results are public on the hill and tournament pages. Deleted bots count
+ * Every count (bots, versions, matches, hills, championships) is over each living bot a user owns,
+ * whatever its visibility: private is normal (a crowned bot is, migration 0018), and a count names
+ * no bot. Sizes (biggest, smallest, the weight classes) are over their public bots alone, since a
+ * size says something of the one bot that has it. Deleted bots count
  * nowhere. The house (the `system` user, owner of the roster) has a row and no rank or badges.
  * Match numbers come from `version_stats`, kept as each match is stored (migration 0017), never
  * from the matches' JSON: on 2026-12-19 summing 65k matches took ~7 s and stacked misses 500ed.
@@ -47,16 +49,14 @@ interface StatsRow {
   flawless: number
   last_standing: number
   fastest_kill: number | null
-  first_fastest: number | null
-  first_win: number | null
-  first_flawless: number | null
-  first_last: number | null
 }
 
 /**
  * An entrant's match the reader decides on (`match_entrants`): a giant kill (counted only while
- * the giant's bot lives), or a badge's event in a match that is not open (a hill's or a
- * tournament's), whose replay anyone may watch only while every bot in it is public.
+ * the giant's bot lives), or a badge's event in a match off the hills. `open`: a tournament's,
+ * whose replay anyone may watch; any other has its participants here, and anyone may watch it only
+ * while every bot in it is public. A hill's match is neither: its replay is sealed
+ * (`hill-privacy.ts`), so it counts and is no badge's link.
  */
 interface EventRow {
   version_id: string
@@ -71,11 +71,14 @@ interface EventRow {
 }
 
 /**
- * The badge events read one by one, each through its partial index: every giant kill whose giant
- * lives, and every event of a match not open that has a replay. Both are few (prod 2026-12-19:
- * 3.5k giant kills, no match not open); the rest is in `version_stats`.
+ * The badge events read one by one, each through an index: every giant kill whose giant lives, and
+ * every event of a tournament's match, or of one off the hills and tournaments, that has a replay.
+ * All are few (prod 2026-12-23: 168 tournament matches, none of the last); the rest is in
+ * `version_stats`, whose `first_*` name hill matches and so link nothing. `match_entrants.open`
+ * counts a hill's match, from before the hills were sealed: `open` here does not.
  */
-export const LEADERBOARD_EVENTS_SQL = `SELECT e.version_id, e.match_rowid, e.open, e.giant, e.won,
+export const LEADERBOARD_EVENTS_SQL = `SELECT e.version_id, e.match_rowid,
+     e.open = 1 AND m.hill_id IS NULL AS open, e.giant, e.won,
      e.flawless, e.last_standing, e.fastest_kill,
      CASE WHEN e.open = 0 AND m.replay_key IS NOT NULL THEN m.participants_json END
        AS participants_json
@@ -87,6 +90,12 @@ export const LEADERBOARD_EVENTS_SQL = `SELECT e.version_id, e.match_rowid, e.ope
      e.fastest_kill, m.participants_json
    FROM match_entrants e INDEXED BY match_entrants_closed JOIN matches m ON m.id = e.match_id
    WHERE e.open = 0 AND m.replay_key IS NOT NULL
+     AND (e.won = 1 OR e.last_standing > 0 OR e.fastest_kill IS NOT NULL)
+   UNION ALL
+   SELECT e.version_id, e.match_rowid, 1, 0, e.won, e.flawless, e.last_standing, e.fastest_kill,
+     NULL
+   FROM matches m INDEXED BY matches_tournament JOIN match_entrants e ON e.match_id = m.id
+   WHERE m.tournament_id IS NOT NULL AND m.hill_id IS NULL AND m.replay_key IS NOT NULL
      AND (e.won = 1 OR e.last_standing > 0 OR e.fastest_kill IS NOT NULL)`
 
 interface EntryRow {
@@ -204,11 +213,12 @@ export async function readLeaderboard(db: D1Database, now: Date): Promise<Leader
   const classes = new Map<string, Set<string>>()
   for (const b of rows<BotRow>(bots)) {
     const t = tallies.get(b.owner_id)
-    if (t === undefined || b.visibility !== 'public') continue
+    if (t === undefined) continue
     t.bots++
     t.versions += b.versions
     t.mostVersions = Math.max(t.mostVersions, b.versions)
-    if (b.size === null) continue
+    // A size is a public bot's to show.
+    if (b.size === null || b.visibility !== 'public') continue
     t.biggest = most(t.biggest, b.size)
     t.smallest = least(t.smallest, b.size)
     const weight = weightClassOf(b.size)
@@ -238,30 +248,20 @@ export async function readLeaderboard(db: D1Database, now: Date): Promise<Leader
 
   /**
    * The match each badge's replay is taken from: the first (by matches.rowid) that anyone may
-   * watch, a hill's or a tournament's, or one whose bots are all living and public. The quickdraw
-   * takes the first kill as fast as the owner's fastest.
+   * watch, a tournament's, or one off the hills whose bots are all living and public. The
+   * quickdraw takes the first kill as fast as the owner's fastest.
    */
   const first = new Map<Tally, Partial<Record<BadgeId, number>>>()
-  const consider = (t: Tally, badge: BadgeId, at: number | null) => {
-    if (at === null) return
+  const consider = (t: Tally, badge: BadgeId, at: number) => {
     const firsts = first.get(t) ?? {}
     const was = firsts[badge]
     if (was === undefined || at < was) firsts[badge] = at
     first.set(t, firsts)
   }
-  for (const v of rows<StatsRow>(stats)) {
-    const t = ownerOf(v.version_id)
-    if (t === undefined) continue
-    consider(t, 'first-blood', v.first_win)
-    consider(t, 'flawless', v.first_flawless)
-    consider(t, 'last-standing', v.first_last)
-    if (v.fastest_kill !== null && v.fastest_kill === t.fastestKill)
-      consider(t, 'quickdraw', v.first_fastest)
-  }
   for (const e of rows<EventRow>(events)) {
     const t = ownerOf(e.version_id)
     if (t === undefined) continue
-    // A match not open has its participants here only when it has a replay.
+    // Only a match off the hills and tournaments, with a replay, has its participants here.
     const watchable =
       e.open === 1 ||
       (e.participants_json !== null &&
@@ -273,7 +273,7 @@ export async function readLeaderboard(db: D1Database, now: Date): Promise<Leader
       t.giantKills++
       if (watchable) consider(t, 'giant-killer', e.match_rowid)
     }
-    if (e.open === 1 || !watchable) continue
+    if (!watchable) continue
     if (e.won === 1) consider(t, 'first-blood', e.match_rowid)
     if (e.flawless === 1) consider(t, 'flawless', e.match_rowid)
     if (e.last_standing > 0) consider(t, 'last-standing', e.match_rowid)

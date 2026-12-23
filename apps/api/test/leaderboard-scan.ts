@@ -176,11 +176,11 @@ export async function readLeaderboardScan(db: D1Database, now: Date): Promise<Le
   const classes = new Map<string, Set<string>>()
   for (const b of rows<BotRow>(bots)) {
     const t = tallies.get(b.owner_id)
-    if (t === undefined || b.visibility !== 'public') continue
+    if (t === undefined) continue
     t.bots++
     t.versions += b.versions
     t.mostVersions = Math.max(t.mostVersions, b.versions)
-    if (b.size === null) continue
+    if (b.size === null || b.visibility !== 'public') continue
     t.biggest = most(t.biggest, b.size)
     t.smallest = least(t.smallest, b.size)
     const weight = weightClassOf(b.size)
@@ -198,13 +198,12 @@ export async function readLeaderboardScan(db: D1Database, now: Date): Promise<Le
     const top = Math.max(...points)
     const tops = points.filter((p) => p === top).length
     const duel = ids.length === 2
-    // The replay a badge links to, if anyone may watch it: a hill's or a tournament's match is
-    // public on its page; any other only when every bot in it is public.
+    // The replay a badge links to, if anyone may watch it: a hill's match is sealed, a tournament's
+    // is public on its page; any other only when every bot in it is public.
     const key =
       m.replay_key !== null &&
-      (m.hill_id !== null ||
-        m.tournament_id !== null ||
-        ids.every((id) => version.get(id)?.visibility === 'public'))
+      m.hill_id === null &&
+      (m.tournament_id !== null || ids.every((id) => version.get(id)?.visibility === 'public'))
         ? m.replay_key
         : null
     ids.forEach((id, at) => {

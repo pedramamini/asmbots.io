@@ -276,12 +276,20 @@ describe('GET /api/users/:handle championships', () => {
         champion: true,
       },
     ])
-    // The numbers count the bots the reader may list: the private Spin for its owner only.
-    expect(
-      parse(UserDetail, await bodyOf(send(new Jar(), '/api/users/champ')), 'p').stats,
-    ).toMatchObject({ versions: 0, matches: 0 })
-    const { stats } = parse(UserDetail, await bodyOf(send(jar, '/api/users/champ')), 'p')
-    expect(stats).toMatchObject({ versions: 1, matches: 4, wins: 2, ties: 1, losses: 1, rounds: 0 })
+    // The numbers count the private Spin for every reader; the list shows it to its owner only.
+    const { stats, bots } = parse(UserDetail, await bodyOf(send(jar, '/api/users/champ')), 'p')
+    const shown = parse(UserDetail, await bodyOf(send(new Jar(), '/api/users/champ')), 'p')
+    expect(shown.stats).toEqual(stats)
+    expect([bots.length, shown.bots.length]).toEqual([1, 0])
+    expect(stats).toMatchObject({
+      bots: 1,
+      versions: 1,
+      matches: 4,
+      wins: 2,
+      ties: 1,
+      losses: 1,
+      rounds: 0,
+    })
     expect(stats.lastAt).not.toBeNull()
     expect(stats.days.find((d) => d.day === '2026-09-19')).toEqual({
       day: '2026-09-19',

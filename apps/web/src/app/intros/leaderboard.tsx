@@ -21,9 +21,9 @@ export const LEADERBOARD_ABOUT: PageAbout = {
     <>
       <p>
         The rank is match wins, then the hills held, then matches played. The house, whose bots are
-        the roster, has a row and no rank or badges. Bot numbers and bot badges count public bots;
-        matches, hills, and championships count every bot, since their results are public. The board
-        is at most five minutes old.
+        the roster, has a row and no rank or badges. Every count takes in every bot a builder has,
+        private ones too: a number names no bot. Only the badges for a bot's size look at public
+        bots alone. The board is at most five minutes old.
       </p>
       <Terms
         items={[

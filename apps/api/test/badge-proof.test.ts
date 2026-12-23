@@ -1,8 +1,8 @@
 /**
  * The match that earned a badge (`PlayerFacts.proof`): the leaderboard and a profile give the
  * replay of the fastest kill (quickdraw) and of a match won, flawless, against a giant, or ended
- * last alive, but only a match anyone may watch: a hill's, a tournament's, or one of public bots.
- * Badges of totals have none.
+ * last alive, but only a match anyone may watch: a tournament's, or one off the hills of public
+ * bots. A hill's replay is sealed, so it is no badge's link. Badges of totals have none.
  */
 import { env } from 'cloudflare:workers'
 import { Leaderboard, parse, UserDetail } from '@asmbots/protocol'
@@ -88,7 +88,7 @@ beforeAll(async () => {
        VALUES ('t1', 'weekly-1', 'weekly', 'roundrobin', 'finished', '{}', NULL)`,
     ),
     // A hill duel: ann's public bot wins every round of 5 against a bot 4 times its size, killing
-    // it at cycle 40: first blood, flawless, giant killer, and a kill.
+    // it at cycle 40: first blood, flawless, giant killer, and a kill, its replay sealed.
     match('p1', { hill: 'h-main' }, ['v-pub', 'v-foe'], [15, 0], five([900, 40]), key(1)),
     // A faster kill by ann's private bot, off the hills: no one else may watch it.
     match('p2', {}, ['v-priv', 'v-foe'], [3, 0], [round(0, [0], [900, 20])], key(2)),
@@ -107,6 +107,8 @@ beforeAll(async () => {
     ),
     // Cal's private bot kills as fast as ann's, off the hills: cal shares the title, unlinked.
     match('p6', {}, ['v-cal', 'v-foe'], [3, 0], [round(0, [0], [900, 20])], key(6)),
+    // The same as p1 in a championship, later: the first of its kind anyone may watch.
+    match('p8', { tournament: 't1' }, ['v-pub', 'v-foe'], [15, 0], five([900, 40]), key(8)),
     // A kill with no stored replay links nothing.
     match('p7', { hill: 'h-main' }, ['v-foe2', 'v-cal'], [3, 0], [round(0, [0], [900, 700])], null),
   ])
@@ -132,11 +134,24 @@ describe('the match that earned a badge', () => {
 
   it("links a single match's milestones to the first match anyone may watch", async () => {
     const { ann, ben } = await rows()
-    expect(ann.get('first-blood')?.replayKey).toBe(key(1))
-    expect(ann.get('flawless')?.replayKey).toBe(key(1))
-    expect(ann.get('giant-killer')?.replayKey).toBe(key(1))
+    expect(ann.get('first-blood')?.replayKey).toBe(key(3))
+    expect(ann.get('flawless')?.replayKey).toBe(key(8))
+    expect(ann.get('giant-killer')?.replayKey).toBe(key(3))
     expect(ben.get('last-standing')?.replayKey).toBe(key(5))
     expect(ben.get('first-blood')?.replayKey).toBe(key(5))
+  })
+
+  it('links no replay a stranger is refused', async () => {
+    const { ann, ben, cal } = await rows()
+    const keys = [ann, ben, cal].flatMap((badges) =>
+      [...badges.values()].flatMap((b) => b.replayKey ?? []),
+    )
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys).not.toContain(key(1))
+    // The matches here have no stored replay, so an open one is a 404.
+    for (const k of new Set(keys))
+      expect((await send(new Jar(), `/api/replays/${k}`)).status, k).toBe(404)
+    expect((await send(new Jar(), `/api/replays/${key(1)}`)).status).toBe(403)
   })
 
   it('links no badge of totals', async () => {

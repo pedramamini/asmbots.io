@@ -13,8 +13,9 @@ import type {
   StatsDay,
   StatsHill,
   StatsRecord,
+  Visibility,
 } from '@asmbots/protocol'
-import { anonymize } from '../hill-privacy'
+import { anonymize, hillLabel } from '../hill-privacy'
 import { listBotLabels } from './queries'
 
 /**
@@ -90,7 +91,28 @@ interface KillRow {
 
 interface MostRow {
   version_id: string
+  visibility: Visibility
   n: number
+}
+
+/** How many bots have a latest version of `size` bytes, the public ones apart. */
+interface SizeRow {
+  size: number
+  open: number
+  bots: number
+}
+
+/**
+ * The bots by size, a bot that is not public counted at the next power of two up, so no one reads
+ * its own size. The page's bars and classes split there, so they count the same bots either way.
+ */
+function shownSizes(rows: readonly SizeRow[]): SiteStats['sizes'] {
+  const bots = new Map<number, number>()
+  for (const row of rows) {
+    const size = row.open === 1 ? row.size : 2 ** Math.ceil(Math.log2(row.size))
+    bots.set(size, (bots.get(size) ?? 0) + row.bots)
+  }
+  return [...bots].map(([size, n]) => ({ size, bots: n })).sort((a, b) => a.size - b.size)
 }
 
 /** A day's row with nothing in it yet. */
@@ -117,17 +139,19 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
            (SELECT COUNT(*) FROM bots WHERE deleted_at IS NULL) AS bots,
            (SELECT COUNT(*) FROM bots b JOIN users u ON u.id = b.owner_id
              WHERE b.deleted_at IS NULL AND u.id = 'system') AS roster_bots,
-           (SELECT COUNT(*) FROM bot_versions) AS versions,
+           (SELECT COUNT(*) FROM bot_versions v JOIN bots b ON b.id = v.bot_id
+             WHERE b.deleted_at IS NULL) AS versions,
            (SELECT COUNT(*) FROM hill_submissions WHERE status = 'finished') AS challenges,
            (SELECT COUNT(*) FROM tournaments WHERE status = 'finished') AS tournaments,
            (SELECT COUNT(*) FROM tournaments WHERE status = 'finished' AND owner_id IS NULL)
              AS championships`,
       ),
       db.prepare(
-        `SELECT v.size, COUNT(*) AS bots FROM bots b JOIN bot_versions v ON v.bot_id = b.id
+        `SELECT v.size, b.visibility = 'public' AS open, COUNT(*) AS bots
+         FROM bots b JOIN bot_versions v ON v.bot_id = b.id
          WHERE b.deleted_at IS NULL
            AND v.version = (SELECT MAX(version) FROM bot_versions WHERE bot_id = b.id)
-         GROUP BY v.size ORDER BY v.size`,
+         GROUP BY v.size, open`,
       ),
       // The site's totals are the sums of these days, so each table is scanned once a read.
       db.prepare(
@@ -165,11 +189,14 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
       db.prepare(
         // `version_stats` keeps each version's finished matches (0017), so this reads a row a
         // version, not every match's participants (prod 2026-12-20: 600k rows, 320 ms a read).
-        `SELECT MAX(v.id) AS version_id, SUM(s.matches) AS n
-         FROM version_stats s
-         JOIN bot_versions v ON v.id = s.version_id JOIN bots b ON b.id = v.bot_id
-         WHERE b.deleted_at IS NULL
-         GROUP BY v.bot_id ORDER BY n DESC, v.bot_id LIMIT 1`,
+        `SELECT v.id AS version_id, b.visibility, top.n FROM (
+           SELECT v.bot_id, SUM(s.matches) AS n
+           FROM version_stats s
+           JOIN bot_versions v ON v.id = s.version_id JOIN bots b ON b.id = v.bot_id
+           WHERE b.deleted_at IS NULL
+           GROUP BY v.bot_id ORDER BY n DESC, v.bot_id LIMIT 1
+         ) top JOIN bots b ON b.id = top.bot_id JOIN bot_versions v ON v.bot_id = top.bot_id
+         ORDER BY v.version DESC LIMIT 1`,
       ),
     ])
   const rows = <T>(result: D1Result<Record<string, unknown>> | undefined) =>
@@ -235,6 +262,10 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
 
   const label = (id: string | null): BotLabel | null =>
     id === null ? null : (labels.get(id) ?? null)
+  // A bot that is not public has its owner named nowhere but on a crown (`hill-privacy.ts`).
+  const mostLabel = label(mostRow?.version_id ?? null)
+  const mostBot =
+    mostLabel === null || mostRow?.visibility === 'public' ? mostLabel : hillLabel(mostLabel, null)
 
   return {
     at: now.toISOString(),
@@ -244,7 +275,7 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
     bots: t.bots,
     rosterBots: t.roster_bots,
     versions: t.versions,
-    sizes: rows<{ size: number; bots: number }>(sizes),
+    sizes: shownSizes(rows<SizeRow>(sizes)),
     matches: sum(played, (d) => d.matches),
     melees: sum(played, (d) => d.melees),
     rounds: sum(played, (d) => d.rounds),
@@ -285,10 +316,10 @@ export async function readSiteStats(db: D1Database, now: Date): Promise<SiteStat
               replayKey: null,
             },
       mostMatches:
-        mostRow === undefined || label(mostRow.version_id) === null
+        mostRow === undefined || mostBot === null
           ? null
           : {
-              bot: label(mostRow.version_id) as BotLabel,
+              bot: mostBot,
               other: null,
               value: mostRow.n,
               hill: null,

@@ -7,14 +7,17 @@
  */
 import { BADGE_IDS, type BadgeId } from './badge-ids'
 
-/** A user's numbers, as the badges read them. Bot numbers count public bots; the rest, every bot. */
+/**
+ * A user's numbers, as the badges read them. They count every living bot, whatever its visibility;
+ * sizes and classes are over public bots alone, so none tells a private bot's size.
+ */
 export interface PlayerFacts {
   readonly bots: number
   readonly versions: number
-  /** Their bots' latest sizes, bytes: the largest and the smallest; null with no bot. */
+  /** Their public bots' latest sizes, bytes: the largest and the smallest; null with none. */
   readonly biggest: number | null
   readonly smallest: number | null
-  /** The weight classes their bots' latest sizes fall in, of four. */
+  /** The weight classes their public bots' latest sizes fall in, of four. */
   readonly classes: number
   /** The versions of their most-saved bot. */
   readonly mostVersions: number
@@ -54,8 +57,8 @@ export interface PlayerFacts {
   /**
    * The replay key of a match that earned a badge, for the badges one match decides: the fastest
    * kill's (`quickdraw`), and one won (`first-blood`), flawless, against a giant, or ended last
-   * alive in a melee. Only a match anyone may watch: a hill's or a tournament's, or one of public
-   * bots only. Badges of totals, hills, and championships have none.
+   * alive in a melee. Only a match anyone may watch: a tournament's, or one off the hills of public
+   * bots only; a hill's replay is sealed (PRODUCT_SPEC §5). Badges of totals, hills, and championships have none.
    */
   readonly proof?: Readonly<Partial<Record<BadgeId, string>>>
 }
@@ -116,8 +119,8 @@ const CYCLES = ['cycle', 'cycles'] as const
 /** Every badge, by id: the titles, then the milestones, each group in order. */
 export const BADGES = {
   fleet: title('fleet admiral', 'builder', 'the most bots', BOTS, (f) => f.bots),
-  'heavy-metal': title('heavy metal', 'builder', 'the biggest bot', BYTES, (f) => f.biggest),
-  atom: title('the atom', 'builder', 'the smallest bot', BYTES, (f) => f.smallest, true),
+  'heavy-metal': title('heavy metal', 'builder', 'the biggest public bot', BYTES, (f) => f.biggest),
+  atom: title('the atom', 'builder', 'the smallest public bot', BYTES, (f) => f.smallest, true),
   tinkerer: title(
     'tinkerer',
     'builder',
@@ -176,19 +179,19 @@ export const BADGES = {
   'full-card': milestone(
     'full card',
     'builder',
-    'a bot in every weight class',
+    'a public bot in every weight class',
     (f) => f.classes >= 4,
   ),
   'big-iron': milestone(
     'big iron',
     'builder',
-    'a super-heavy bot, over 2 KB',
+    'a public super-heavy bot, over 2 KB',
     (f) => (f.biggest ?? 0) >= SUPER_HEAVY_MIN,
   ),
   'one-liner': milestone(
     'one-liner',
     'builder',
-    `a bot of ${ONE_LINER_BYTES} bytes or fewer`,
+    `a public bot of ${ONE_LINER_BYTES} bytes or fewer`,
     (f) => f.smallest !== null && f.smallest <= ONE_LINER_BYTES,
   ),
   revisionist: milestone(

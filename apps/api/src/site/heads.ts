@@ -20,13 +20,13 @@ import {
 } from '@asmbots/protocol'
 import type { Context } from 'hono'
 import {
+  countBots,
   getBot,
   getHillBySlug,
   getTournament,
   getUser,
   getUserByHandle,
   listBotPlacements,
-  listBotsByOwner,
   listBotVersions,
   listHillStandings,
   listTournamentEntrants,
@@ -273,14 +273,14 @@ const tournamentFound: Lookup = async (c, id) => {
   }
 }
 
-/** A profile: its public bots and when it joined, under the home page's card. */
+/** A profile: how many bots they have, any visibility, and when they joined, under the home card. */
 const profileFound: Lookup = async (c, handle) => {
   const user = await getUserByHandle(c.env.DB, handle)
   if (user === null || user.handle === DELETED_HANDLE) return null
-  const bots = await listBotsByOwner(c.env.DB, user.id, true)
+  const bots = await countBots(c.env.DB, user.id)
   return {
     cardTitle: `${user.handle} on ASM BOTS`,
-    description: `${plural(bots.length, 'public bot')} · joined ${user.createdAt.slice(0, 10)}.`,
+    description: `${plural(bots, 'bot')} · joined ${user.createdAt.slice(0, 10)}.`,
     image: `/api/pages/og.png?path=${encodeURIComponent('/')}`,
     imageAlt: 'ASM BOTS: Write 8086 assembly. Fight for 64 KB.',
   }

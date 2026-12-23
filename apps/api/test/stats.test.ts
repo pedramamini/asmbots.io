@@ -143,7 +143,7 @@ describe('GET /api/stats', () => {
       builders: 1,
       bots: 3,
       rosterBots: 2,
-      versions: 5,
+      versions: 4,
       matches: 4,
       melees: 1,
       rounds: 6,
@@ -151,10 +151,11 @@ describe('GET /api/stats', () => {
       tournaments: 2,
       championships: 1,
     })
+    // The private bot of 1,500 B counts at its bar's edge: its own size is no one's to read.
     expect(s.sizes).toEqual([
       { size: 4, bots: 1 },
       { size: 12, bots: 1 },
-      { size: 1500, bots: 1 },
+      { size: 2048, bots: 1 },
     ])
   })
 
@@ -211,6 +212,37 @@ describe('GET /api/stats', () => {
     expect(records.longestReign?.bot.slug).toBe('dwarf')
     expect(records.mostMatches?.value).toBe(4)
     expect(records.mostMatches?.bot.slug).toBe('dwarf')
+  })
+
+  it('names no owner of a private bot in the most matches, and says its latest version', async () => {
+    const run = (sql: string, ...values: unknown[]) => env.DB.prepare(sql).bind(...values)
+    const duels = Array.from({ length: 6 }, (_, i) =>
+      run(
+        `INSERT INTO matches (id, a_version_id, b_version_id, participants_json, rounds, seed,
+           result_json, finished_at) VALUES (?1, 'v-mine1', 'v-mine2', ?2, 1, 1, ?3,
+           '2026-09-03T15:00:00.000Z')`,
+        `busy-${i}`,
+        JSON.stringify(['v-mine1', 'v-mine2']),
+        result([round(0, [0, 1], [900, 900], 900)]),
+      ),
+    )
+    await env.DB.batch(duels)
+    const most = async () => {
+      await env.KV.delete(STATS_KEY)
+      return (await stats()).records.mostMatches
+    }
+    try {
+      const hidden = await most()
+      expect(hidden?.value).toBe(13)
+      expect(hidden?.bot).toMatchObject({ slug: 'mine', version: 2, owner: 'anonymous' })
+      expect(hidden?.bot.author).toBeNull()
+      expect(JSON.stringify(hidden)).not.toContain('pedram')
+      await run("UPDATE bots SET visibility = 'public' WHERE id = 'b-mine'").run()
+      expect((await most())?.bot).toMatchObject({ slug: 'mine', version: 2, owner: 'pedram' })
+    } finally {
+      await run("UPDATE bots SET visibility = 'private' WHERE id = 'b-mine'").run()
+      await run("DELETE FROM matches WHERE id LIKE 'busy-%'").run()
+    }
   })
 
   it('sums a match finished after the last read on the next read', async () => {

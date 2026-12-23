@@ -6,8 +6,10 @@
 import { env } from 'cloudflare:workers'
 import type { AiEvent } from '@asmbots/protocol'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { competitorsBlock, listCompetitors } from '../src/ai/competitors'
 import { SYSTEM_PROMPT } from '../src/ai/prompt'
 import { costOf, MODEL, spentToday } from '../src/ai/spend'
+import { getHillBySlug } from '../src/db/queries'
 import { applySeed, buildSeed, type SeedHill } from '../src/db/seed'
 import type { Env } from '../src/env'
 import {
@@ -242,6 +244,46 @@ describe('POST /api/ai/chat', () => {
 })
 
 describe('the AI mode', () => {
+  it('reads a private bot by its name and record alone', async () => {
+    const run = (sql: string, ...values: unknown[]) => env.DB.prepare(sql).bind(...values)
+    const hill = await getHillBySlug(env.DB, HILL.slug)
+    if (hill === null) throw new Error('no hill')
+    await env.DB.batch([
+      run("INSERT INTO users (id, handle) VALUES ('ai-own', 'ai-own')"),
+      run(
+        `INSERT INTO bots (id, owner_id, slug, name, visibility)
+         VALUES ('ai-hid', 'ai-own', 'hid', 'Hidden', 'private')`,
+      ),
+      run(
+        `INSERT INTO bot_versions (id, bot_id, version, source, strategy, bytes_sha256, size, isa)
+         VALUES ('ai-hid-1', 'ai-hid', 1, 'secret source', 'secret plan', ?, 377, 'x16c-v1')`,
+        'ab'.repeat(32),
+      ),
+      run(
+        `INSERT INTO hill_entries (hill_id, bot_version_id, rank, wins, ties, losses)
+         VALUES (?, 'ai-hid-1', 3, 7, 1, 2)`,
+        hill.id,
+      ),
+    ])
+    const block = async () => competitorsBlock(hill, await listCompetitors(env.DB, hill))
+    try {
+      const hidden = await block()
+      expect(hidden).toContain('#3 Hidden by anonymous, W-T-L 7-1-2')
+      for (const word of ['377', 'secret', 'ai-own']) expect(hidden).not.toContain(word)
+      await run("UPDATE bots SET visibility = 'public' WHERE id = 'ai-hid'").run()
+      const shown = await block()
+      expect(shown).toContain('#3 Hidden by anonymous, 377 B, W-T-L 7-1-2: secret plan')
+      expect(shown).not.toContain('secret source')
+    } finally {
+      await env.DB.batch([
+        run("DELETE FROM hill_entries WHERE bot_version_id = 'ai-hid-1'"),
+        run("DELETE FROM bot_versions WHERE id = 'ai-hid-1'"),
+        run("DELETE FROM bots WHERE id = 'ai-hid'"),
+        run("DELETE FROM users WHERE id = 'ai-own'"),
+      ])
+    }
+  })
+
   it('prompts with the skill’s cheat sheet and strategy families', () => {
     expect(SYSTEM_PROMPT).toContain('## x16c cheat sheet')
     expect(SYSTEM_PROMPT).toContain('## Strategy families')

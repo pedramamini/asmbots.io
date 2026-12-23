@@ -1,6 +1,6 @@
 /**
  * `readUserStats`: the matches it counts (duels on either side, melees, each entrant of the user's
- * once, the private bots for the owner only), read from `version_stats` and `version_days`, never
+ * once, private bots too, whoever reads), read from `version_stats` and `version_days`, never
  * from the matches (dr3's profile scanned 28 M rows on 2026-11-15; the leaderboard took ~7 s on
  * 2026-12-19).
  */
@@ -63,17 +63,22 @@ beforeAll(async () => {
 
 describe('readUserStats', () => {
   it('counts the owner’s duels on either side, melees, and each of their entrants', async () => {
-    const stats = await readUserStats(env.DB, 'us-dre', false)
-    expect(stats).toMatchObject({ versions: 2, matches: 5, wins: 2, ties: 1, losses: 2 })
+    const stats = await readUserStats(env.DB, 'us-dre')
+    expect(stats).toMatchObject({ bots: 2, versions: 2, matches: 5, wins: 2, ties: 1, losses: 2 })
   })
 
-  it('counts only the public bots for anyone else', async () => {
-    const stats = await readUserStats(env.DB, 'us-dre', true)
-    expect(stats).toMatchObject({ versions: 1, matches: 2, wins: 0, ties: 0, losses: 2 })
+  it('counts no deleted bot', async () => {
+    await env.DB.prepare("UPDATE bots SET deleted_at = ? WHERE id = 'us-priv'").bind(T).run()
+    try {
+      const stats = await readUserStats(env.DB, 'us-dre')
+      expect(stats).toMatchObject({ bots: 1, versions: 1, matches: 2, wins: 0, losses: 2 })
+    } finally {
+      await env.DB.prepare("UPDATE bots SET deleted_at = NULL WHERE id = 'us-priv'").run()
+    }
   })
 
   it('counts the matches by the day they finished', async () => {
-    const stats = await readUserStats(env.DB, 'us-dre', false)
+    const stats = await readUserStats(env.DB, 'us-dre')
     const day = stats.days.find((d) => d.day === T.slice(0, 10))
     expect(day).toMatchObject({ matches: 5, wins: 2 })
   })
@@ -91,7 +96,7 @@ describe('readUserStats', () => {
         return typeof value === 'function' ? value.bind(target) : value
       },
     })
-    await readUserStats(db, 'us-dre', false)
+    await readUserStats(db, 'us-dre')
     expect(sql).toContain('version_stats')
     expect(sql).not.toMatch(/\bmatches\s+m\b|FROM matches\b/)
   })

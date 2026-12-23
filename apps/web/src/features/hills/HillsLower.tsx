@@ -143,7 +143,7 @@ function bestColumn(best: ReadonlyMap<string, HillBest> | null): TableColumn<Hil
         <span className="text-muted">–</span>
       ) : (
         <span>
-          #{place.entry.rank} <BotLink bot={place.bot} />
+          #{place.entry.rank} {place.bot !== null && <BotLink bot={place.bot} />}
         </span>
       )
     },

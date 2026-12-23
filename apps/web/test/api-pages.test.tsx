@@ -599,6 +599,7 @@ describe('/u/$handle', () => {
       answer('/users/system', {
         ...SYSTEM,
         bots: [bot('a', 'Dwarf', 23), bot('b', 'Fort', 1500), bot('c', 'Blank')],
+        stats: { ...SYSTEM.stats, bots: 3 },
       }),
     )
     await renderAt('/u/system', () => <ProfilePage handle="system" />)
@@ -655,8 +656,28 @@ describe('/u/$handle', () => {
     expect(await screen.findByText('page /hills')).toBeTruthy()
   })
 
+  it('counts bots it may not list, and says they are private', async () => {
+    const hidden = {
+      ...SYSTEM,
+      bots: [],
+      hills: SYSTEM.hills.map((h) => ({ ...h, bot: null })),
+      stats: { ...SYSTEM.stats, bots: 33, versions: 2993 },
+    }
+    server.use(answer('/users/hidden', hidden))
+    await renderAt('/u/hidden', () => <ProfilePage handle="hidden" />)
+    const region = (name: string) => screen.getByRole('region', { name })
+    expect(await screen.findAllByText('their 33 bots are private.')).toHaveLength(2)
+    expect(screen.queryByText('no public bots yet.')).toBeNull()
+    expect(region('profile').textContent).toContain('bots330 public')
+    expect(region('profile').textContent).toContain('versions2,99390.7 a bot')
+    expect(region('bots over time').textContent).toContain('33 bots · 2993 versions')
+    expect(region('bots').textContent).toContain('0 public of 33 bots')
+    expect(region('hills').textContent).toContain('a private bot')
+    expect(within(region('hills')).getAllByRole('link')).toHaveLength(1)
+  })
+
   it('leaves a modified click to the browser', async () => {
-    server.use(answer('/users/new', { ...SYSTEM, bots: [] }))
+    server.use(answer('/users/new', { ...SYSTEM, bots: [], stats: { ...SYSTEM.stats, bots: 0 } }))
     const router = await renderAt('/u/new', () => <ProfilePage handle="new" />)
     const panel = await screen.findByRole('region', { name: 'bots' })
     const link = within(panel).getByRole('link', { name: 'write a bot' })

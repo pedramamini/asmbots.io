@@ -68,8 +68,9 @@ const sizesOf = (bots: readonly Bot[]) =>
  * `/u/$handle` (PRODUCT_SPEC §6): who they are and how long they have been here, then their
  * badges, their numbers as pictures: gauges for their rates, a calendar of their days, their bots and versions
  * over time, their bots by class and size, their place on each hill, their championships, and a
- * wall of their bots (the public ones, or all of them for the user themself). The avatars'
- * connection opens while the user loads.
+ * wall of their bots. The numbers count every bot they have; the sizes, the classes, and the wall
+ * show the ones the reader may list (the public ones, or all of them for the user themself). The
+ * avatars' connection opens while the user loads.
  */
 export function ProfilePage({ handle }: { handle: string }) {
   preconnectAvatars()
@@ -111,6 +112,18 @@ export function ProfilePage({ handle }: { handle: string }) {
 }
 
 type Part = { data: UserDetail }
+
+/** An empty list of bots: they have none (`none` says so), or none the reader may see. */
+function NoBots({ data, none }: Part & { none: string }) {
+  const link = useLinkAction()
+  const hidden = data.stats.bots - data.bots.length
+  if (hidden <= 0) return <EmptyState action={link('write a bot', '/editor')}>{none}</EmptyState>
+  return (
+    <EmptyState action={link('see the hills', '/hills')}>
+      {hidden === 1 ? 'their bot is private.' : `their ${count(hidden)} bots are private.`}
+    </EmptyState>
+  )
+}
 
 /**
  * Who they are: the avatar (their bots' pattern when there is none, or they are anonymous), the
@@ -192,8 +205,10 @@ function Hero({ data }: Part) {
           <Stat
             className={tile}
             label="bots"
-            value={count(bots.length)}
-            note={`${compact(bytes)} bytes`}
+            value={count(stats.bots)}
+            note={
+              bots.length < stats.bots ? `${count(bots.length)} public` : `${compact(bytes)} bytes`
+            }
           >
             {botLine.length > 1 && (
               <Sparkline
@@ -210,7 +225,7 @@ function Hero({ data }: Part) {
             label="versions"
             value={count(stats.versions)}
             note={
-              bots.length === 0 ? 'none yet' : `${(stats.versions / bots.length).toFixed(1)} a bot`
+              stats.bots === 0 ? 'none yet' : `${(stats.versions / stats.bots).toFixed(1)} a bot`
             }
           />
           <Stat
@@ -344,16 +359,15 @@ function Growth({ data }: Part) {
     <Panel
       className="col-span-12 xl:col-span-7"
       title="bots over time"
-      status={`${plural(data.bots.length, 'bot')} · ${plural(data.stats.versions, 'version')}`}
+      status={`${plural(data.stats.bots, 'bot')} · ${plural(data.stats.versions, 'version')}`}
     >
       <GrowthChart days={days} joined={data.user.createdAt} />
     </Panel>
   )
 }
 
-/** Their bots by weight class, and by size in powers of two. */
+/** The bots the reader may list by weight class, and by size in powers of two. */
 function Arsenal({ data }: Part) {
-  const link = useLinkAction()
   const sizes = sizesOf(data.bots)
   return (
     <Panel
@@ -362,7 +376,7 @@ function Arsenal({ data }: Part) {
       status={`${compact(data.bots.reduce((n, b) => n + (b.size ?? 0), 0))} bytes`}
     >
       {sizes.length === 0 ? (
-        <EmptyState action={link('write a bot', '/editor')}>no bots with a version yet.</EmptyState>
+        <NoBots data={data} none="no bots with a version yet." />
       ) : (
         <div className="flex flex-col gap-4">
           <ClassRing sizes={sizes} />
@@ -404,7 +418,7 @@ function Hills({ data }: Part) {
               </div>
               <RankStrip rank={h.entry.rank} entrants={h.entrants} />
               <div className="flex items-baseline justify-between gap-2 text-data text-muted">
-                <BotLink bot={h.bot} />
+                {h.bot === null ? <span>a private bot</span> : <BotLink bot={h.bot} />}
                 <span className="tabular-nums">
                   {h.entry.wins}/{h.entry.ties}/{h.entry.losses}
                 </span>
@@ -480,7 +494,6 @@ function Tile({ accent = false, children }: { accent?: boolean; children: ReactN
 
 /** Their bots as a wall of cards, each its pattern, name, size, and class; a class at a time. */
 function BotWall({ data }: Part) {
-  const link = useLinkAction()
   // The bots' weight filter, client-side: a profile's list is short.
   const [weight, setWeight] = useState<WeightFilter>('all')
   const bots = data.bots.filter((b) => inWeight(b.size, weight))
@@ -490,7 +503,9 @@ function BotWall({ data }: Part) {
       title="bots"
       status={
         weight === 'all'
-          ? plural(data.bots.length, 'bot')
+          ? data.bots.length < data.stats.bots
+            ? `${count(data.bots.length)} public of ${plural(data.stats.bots, 'bot')}`
+            : plural(data.bots.length, 'bot')
           : `${bots.length} of ${plural(data.bots.length, 'bot')}`
       }
       actions={
@@ -510,7 +525,7 @@ function BotWall({ data }: Part) {
             no {WEIGHT_SHORT[weight]} bots.
           </EmptyState>
         ) : (
-          <EmptyState action={link('write a bot', '/editor')}>no public bots yet.</EmptyState>
+          <NoBots data={data} none="no public bots yet." />
         )
       ) : (
         <ul

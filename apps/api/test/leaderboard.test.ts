@@ -1,6 +1,6 @@
 /**
- * `GET /api/leaderboard`: each user's numbers (public bots for the bot numbers, every living bot
- * for the rest), the rank by wins, the house apart, the badges; the profile's badges; the cache.
+ * `GET /api/leaderboard`: each user's numbers (every living bot for the counts, public bots for
+ * the sizes), the rank by wins, the house apart, the badges; the profile's badges; the cache.
  * The kept totals (`version_stats`, migration 0017) give the board summing every match gave, as
  * matches are stored, changed, and deleted, and bots are hidden or deleted.
  */
@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers'
 import { Leaderboard, parse, UserDetail } from '@asmbots/protocol'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { readLeaderboard } from '../src/db/leaderboard'
+import { listUserHillBests } from '../src/db/queries'
 import { LEADERBOARD_KEY } from '../src/routes/leaderboard'
 import { send } from './fake-auth'
 import { Jar } from './jar'
@@ -132,13 +133,13 @@ describe('GET /api/leaderboard', () => {
     expect(house?.badges).toEqual([])
   })
 
-  it("counts public bots for the bot numbers, and every living bot's matches", async () => {
+  it('counts every living bot, and sizes the public ones alone', async () => {
     const [ada, bob] = (await board()).users
-    // Ada's one bot holds the main hill's crown, so it is private (migration 0018): in no bot
-    // number, while its matches count.
+    // Ada's two bots are private, one of them by the main hill's crown (migration 0018): counted,
+    // and no size told.
     expect(ada).toMatchObject({
-      bots: 0,
-      versions: 0,
+      bots: 2,
+      versions: 2,
       biggest: null,
       smallest: null,
       matches: 2,
@@ -190,9 +191,10 @@ describe('GET /api/leaderboard', () => {
       ]),
     )
     expect(ada?.badges.find((b) => b.id === 'quickdraw')?.value).toBe(33)
-    // A crowned bot is private: no badge that counts public bots.
-    expect(ids(ada)).not.toEqual(expect.arrayContaining(['atom']))
-    expect(ids(ada)).not.toContain('one-liner')
+    // Her bots are private: no badge that tells a size, and every one that counts bots.
+    for (const id of ['atom', 'heavy-metal', 'one-liner', 'big-iron'] as const)
+      expect(ids(ada)).not.toContain(id)
+    expect(ids(ada)).toContain('hello-world')
     expect(ids(bob)).toEqual(
       expect.arrayContaining([
         'heavy-metal',
@@ -204,11 +206,65 @@ describe('GET /api/leaderboard', () => {
       ]),
     )
     expect(ids(bob)).not.toContain('king')
-    // Bob's 1 public bot is the most: the fleet admiral (Ada's crowned bot is private). Cyd has
-    // nothing but day one.
-    expect(ids(ada)).not.toContain('fleet')
-    expect(ids(bob)).toContain('fleet')
+    // Ada's 2 private bots are the most: the fleet admiral. Cyd has nothing but day one.
+    expect(ada?.badges.find((b) => b.id === 'fleet')?.value).toBe(2)
+    expect(ids(bob)).not.toContain('fleet')
     expect(ids(cyd)).toEqual(['day-one'])
+  })
+
+  it('gives a stranger the numbers of a user whose bots are all private, and none of the bots', async () => {
+    const { users, house } = await board()
+    const read = async (handle: string) => {
+      const res = await send(new Jar(), `/api/users/${handle}`)
+      const text = await res.text()
+      return { text, detail: parse(UserDetail, JSON.parse(text), 'the user') }
+    }
+    // A profile and the leaderboard agree, for everyone.
+    for (const row of [...users, house]) {
+      if (row === null) continue
+      const { bots, versions, matches, wins, ties, losses, rounds, survived, cycles } = row
+      expect((await read(row.user.handle)).detail.stats, row.user.handle).toMatchObject({
+        bots,
+        versions,
+        matches,
+        wins,
+        ties,
+        losses,
+        rounds,
+        survived,
+        cycles,
+      })
+    }
+    const ada = (await read('ada')).detail
+    expect(ada.bots).toEqual([])
+    expect(ada.stats).toMatchObject({ bots: 2, versions: 2, matches: 2, wins: 1 })
+    expect(ada.stats.lastAt).not.toBeNull()
+    expect(ada.stats.days.reduce((n, d) => n + d.matches, 0)).toBe(2)
+    for (const day of ada.stats.days)
+      expect(Object.keys(day).sort()).toEqual(['bots', 'day', 'matches', 'versions', 'wins'])
+    // Her private bot that holds no crown is nowhere in it, nor its size.
+    const { text } = await read('ada')
+    for (const word of ['v-big', 'b-big', '"Big"', '"size"', '3000'])
+      expect(text).not.toContain(word)
+  })
+
+  it('names a private bot under the crown on no profile but its owner’s', async () => {
+    const bobs = async () => {
+      const res = await send(new Jar(), '/api/users/bob')
+      return parse(UserDetail, await res.json(), 'the user').hills
+    }
+    expect((await bobs())[0]?.bot?.slug).toBe('huge')
+    await env.DB.prepare("UPDATE bots SET visibility = 'private' WHERE id = 'b-huge'").run()
+    try {
+      const [main] = await bobs()
+      expect(main).toMatchObject({ hill: { slug: 'main' }, entry: { rank: 2 }, bot: null })
+      expect(JSON.stringify(main)).not.toContain('huge')
+      expect((await listUserHillBests(env.DB, 'u2', false))[0]?.bot?.slug).toBe('huge')
+      // The crown names its holder.
+      expect((await listUserHillBests(env.DB, 'u1', true))[0]?.bot?.slug).toBe('tiny')
+    } finally {
+      await env.DB.prepare("UPDATE bots SET visibility = 'public' WHERE id = 'b-huge'").run()
+    }
   })
 
   it("gives a profile the user's badges", async () => {

@@ -854,25 +854,42 @@ export async function listBotPlacements(db: D1Database, botId: string): Promise<
   }))
 }
 
-/** A user's best place on each hill they are on, in hill order. */
-export async function listUserHillBests(db: D1Database, userId: string): Promise<HillBest[]> {
+/**
+ * A user's best place on each hill they are on, in hill order. With `publicOnly`, for anyone but
+ * the user, a bot that is not public is null: the hill names no player, so their profile must not
+ * say which of its bots is theirs. A king keeps its name, since a crown names its holder.
+ */
+export async function listUserHillBests(
+  db: D1Database,
+  userId: string,
+  publicOnly: boolean,
+): Promise<HillBest[]> {
   const { results } = await db
     .prepare(
-      `SELECT e.*, ${LABEL_COLUMNS}, h.slug AS hill_slug, h.name AS hill_name,
+      `SELECT e.*, ${LABEL_COLUMNS}, b.visibility, h.slug AS hill_slug, h.name AS hill_name,
          (SELECT COUNT(*) FROM hill_entries n WHERE n.hill_id = h.id) AS entrants
        FROM hill_entries e JOIN bot_versions v ON v.id = e.bot_version_id ${LABEL_JOINS}
        JOIN hills h ON h.id = e.hill_id
        WHERE b.owner_id = ? ORDER BY h.created_at, h.slug, e.rank`,
     )
     .bind(userId)
-    .all<HillEntryRow & BotLabelRow & { hill_slug: string; hill_name: string; entrants: number }>()
+    .all<
+      HillEntryRow &
+        BotLabelRow & {
+          visibility: Visibility
+          hill_slug: string
+          hill_name: string
+          entrants: number
+        }
+    >()
   const best = new Map<string, HillBest>()
   for (const row of results) {
     if (best.has(row.hill_id)) continue
+    const { botVersionId: _, ...entry } = toHillEntry(row)
     best.set(row.hill_id, {
       hill: { slug: row.hill_slug, name: row.hill_name },
-      entry: toHillEntry(row),
-      bot: toBotLabel(row),
+      entry,
+      bot: publicOnly && row.visibility !== 'public' && row.rank > 1 ? null : toBotLabel(row),
       entrants: row.entrants,
     })
   }
