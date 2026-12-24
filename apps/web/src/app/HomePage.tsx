@@ -174,7 +174,9 @@ function Banner() {
       <div className="aspect-[482/147] overflow-hidden sm:hidden">
         <HexBand word="ASM" cols={24} />
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+      {/* The tour sits at the bottom center: between the name and the button on a wide screen, on
+          a row of its own under them on a narrow one. */}
+      <div className="grid items-end gap-3 px-1 sm:grid-cols-[1fr_auto] xl:grid-cols-[1fr_auto_1fr]">
         <div className="flex flex-col gap-1">
           <h1 id="home-title" className="flex items-center gap-2 text-modal-title text-bright">
             <LogoMark size={24} />
@@ -182,7 +184,7 @@ function Banner() {
           </h1>
           <p className="text-body text-muted">Write 8086 assembly. Fight for 64 KB.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-data text-muted">
+        <div className="order-last flex flex-wrap items-center justify-center gap-3 text-center text-data text-muted sm:col-span-2 xl:order-none xl:col-span-1">
           <Button icon={Compass} onClick={openTour}>
             take the tour
           </Button>
@@ -190,21 +192,21 @@ function Banner() {
             six steps, then a guided first battle. or read{' '}
             <DocsLink to="start-here">start here</DocsLink>.
           </span>
-          {/* The page's one call to action: a phone gets it first, the width of the banner. */}
-          <Link
-            to="/arena"
-            search={{ watch: true }}
-            className={cx(
-              'order-first flex h-12 w-full items-center justify-center gap-3 rounded-sm border',
-              'border-accent bg-accent-25 px-6 text-modal-title text-bright uppercase select-none',
-              'transition-colors duration-120 ease-out hover:bg-accent-45 sm:order-none sm:w-auto',
-              'focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent',
-            )}
-          >
-            <Play aria-hidden="true" className="size-4.5 fill-current" />
-            watch a battle
-          </Link>
         </div>
+        {/* The page's one call to action: a phone gets it the width of the banner. */}
+        <Link
+          to="/arena"
+          search={{ watch: true }}
+          className={cx(
+            'flex h-12 w-full items-center justify-center gap-3 rounded-sm border',
+            'border-accent bg-accent-25 px-6 text-modal-title text-bright uppercase select-none',
+            'transition-colors duration-120 ease-out hover:bg-accent-45 sm:w-auto sm:justify-self-end',
+            'focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent',
+          )}
+        >
+          <Play aria-hidden="true" className="size-4.5 fill-current" />
+          watch a battle
+        </Link>
       </div>
     </section>
   )
