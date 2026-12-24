@@ -6,7 +6,7 @@
 import type { BattleConfig, LoadedBot } from '@asmbots/engine'
 import type { JobStatus, ReplayConfig, RunnerJob } from '@asmbots/protocol'
 import type { MatchResult, MatchSpec } from '@asmbots/tourney'
-import { botBytesKey } from '../storage'
+import { botBytesKey, retryR2 } from '../storage'
 
 /**
  * Instructions one alarm may play, counted as bots × cycles a round × rounds: about 5 s of CPU at a
@@ -179,13 +179,16 @@ export interface VersionRef {
   readonly sha256: string
 }
 
-/** The bots of `refs`, their bytes read from R2. */
+/** The bots of `refs`, their bytes read from R2, each tried again when R2 fails it (`retryR2`). */
 export async function loadBots(bucket: R2Bucket, refs: readonly VersionRef[]): Promise<JobBot[]> {
   return Promise.all(
     refs.map(async ({ versionId, name, sha256 }) => {
-      const object = await bucket.get(botBytesKey(sha256))
-      if (object === null) throw new JobError(`the bytes of bot version ${versionId} are missing`)
-      return { versionId, name, bytes: new Uint8Array(await object.arrayBuffer()) }
+      const bytes = await retryR2(async () => {
+        const object = await bucket.get(botBytesKey(sha256))
+        return object === null ? null : new Uint8Array(await object.arrayBuffer())
+      })
+      if (bytes === null) throw new JobError(`the bytes of bot version ${versionId} are missing`)
+      return { versionId, name, bytes }
     }),
   )
 }

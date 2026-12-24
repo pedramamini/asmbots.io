@@ -25,8 +25,8 @@ import {
 } from '@asmbots/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/env'
-import { BYTES_PUT_ATTEMPTS, PUBLIC_BOTS_KEY } from '../src/routes/bots'
-import { botBytesKey } from '../src/storage'
+import { PUBLIC_BOTS_KEY } from '../src/routes/bots'
+import { botBytesKey, R2_PAUSES_MS } from '../src/storage'
 import { errorOf, FAKE, HALT, me, SPIN, send, signIn } from './fake-auth'
 import { Jar } from './jar'
 
@@ -144,16 +144,17 @@ describe('POST /api/bots/:id/versions', () => {
     expect(await env.REPLAYS.head(botBytesKey(made.version.bytesSha256))).not.toBeNull()
   })
 
-  it(`is 500 when every one of ${BYTES_PUT_ATTEMPTS} R2 puts fails, and makes no version`, async () => {
+  it('is 500 when every try of the R2 put fails, and makes no version', async () => {
+    const tries = R2_PAUSES_MS.length + 1
     const { jar, saved } = await withBot('versioner-r2-down')
-    const r2 = flakyR2(BYTES_PUT_ATTEMPTS)
+    const r2 = flakyR2(tries)
     const res = await send(jar, `/api/bots/${saved.bot.id}/versions`, {
       method: 'POST',
       body: { source: HALT },
       vars: r2.vars,
     })
     expect(res.status).toBe(500)
-    expect(r2.tries()).toBe(BYTES_PUT_ATTEMPTS)
+    expect(r2.tries()).toBe(tries)
     expect((await myBots(jar))[0]?.latest?.version).toBe(1)
   })
 
