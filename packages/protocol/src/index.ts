@@ -31,7 +31,6 @@ export {
   BotPlacement,
   BotVersionDetail,
   ChampionshipList,
-  ChampionshipResult,
   CreatedApiToken,
   CreatedTournament,
   CreateTournament,
@@ -40,7 +39,6 @@ export {
   Diagnostic,
   EarnedBadge,
   EnterTournament,
-  HillBest,
   HillDetail,
   HillEventSummary,
   HillHistory,
@@ -52,8 +50,6 @@ export {
   ImportBotsRequest,
   ImportBotsResult,
   ImportedBot,
-  Leaderboard,
-  LeaderRow,
   MAX_API_TOKENS,
   MAX_BOT_ACTIVITY,
   MAX_BOTS_PER_USER,
@@ -81,11 +77,6 @@ export {
   RunnerReport,
   SavedBot,
   SavedBotVersion,
-  SiteStats,
-  STATS_TTL_SECONDS,
-  StatsDay,
-  StatsHill,
-  StatsRecord,
   StoredReplay,
   SubmissionDetail,
   SubmissionProgress,
@@ -104,9 +95,6 @@ export {
   UpdatedBot,
   UpdatedBots,
   UpdateMe,
-  UserDay,
-  UserDetail,
-  UserStats,
 } from './api'
 export {
   AUTH_TOKEN,
@@ -275,6 +263,16 @@ export {
   ShareLink,
   SOURCES_KEY,
 } from './share'
+export {
+  Leaderboard,
+  LeaderRow,
+  SiteStats,
+  STATS_TTL_SECONDS,
+  StatsDay,
+  StatsHill,
+  StatsRecord,
+} from './stats'
+export { ChampionshipResult, HillBest, UserDay, UserDetail, UserStats } from './user-detail'
 export {
   classOfRange,
   MAX_BOT_BYTES_ALL,
