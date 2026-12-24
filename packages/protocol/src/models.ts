@@ -137,10 +137,9 @@ export const Hill = z.object({
 })
 export type Hill = z.output<typeof Hill>
 
-/** A bot version's place on a hill. */
-export const HillEntry = z.object({
+/** A place on a hill, and no word of whose. */
+const PLACE = {
   hillId: Id,
-  botVersionId: Id,
   score: z.number(),
   rating: z.number(),
   wins: whole('wins', 0, Number.MAX_SAFE_INTEGER),
@@ -156,7 +155,12 @@ export const HillEntry = z.object({
    * null for every other entry.
    */
   reign: z.nullable(whole('reign', 0, Number.MAX_SAFE_INTEGER)),
-})
+}
+export const HillPlace = z.object(PLACE)
+export type HillPlace = z.output<typeof HillPlace>
+
+/** A bot version's place on a hill. */
+export const HillEntry = z.object({ ...PLACE, botVersionId: Id })
 export type HillEntry = z.output<typeof HillEntry>
 
 /** Where a hill submission is: waiting for its `Runner`, fighting, or ended one of three ways. */

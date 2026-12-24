@@ -14,6 +14,7 @@ import {
   Hill,
   HillEntry,
   HillEvent,
+  HillPlace,
   HillScoring,
   HillSubmission,
   Match,
@@ -236,7 +237,7 @@ export type OwnBotList = z.output<typeof OwnBotList>
  */
 export const HillBest = z.object({
   hill: z.object({ slug: Slug, name: z.string() }),
-  entry: z.omit(HillEntry, { botVersionId: true }),
+  entry: HillPlace,
   bot: z.nullable(BotLabel),
   /** The hill's entries now: the rank is out of these. */
   entrants: whole('entrants', 1, Number.MAX_SAFE_INTEGER),
@@ -274,7 +275,8 @@ export type UserDay = z.output<typeof UserDay>
  * counts once for each of the user's bots in it. W/T/L as the tourney scores a match: most points
  * wins, a shared top ties. `survived` counts the rounds a bot was still running at the end; a
  * match stored without its rounds counts in `matches` only. `lastAt` is the latest version saved
- * or match finished; `days` has a row for each day with any of them, oldest first.
+ * or match finished, to anyone but the user its day alone (midnight UTC): the exact time would tell
+ * which match on an anonymous hill was theirs. `days` has a row for each day with any of them, oldest first.
  */
 export const UserStats = z.object({
   bots: TALLY,

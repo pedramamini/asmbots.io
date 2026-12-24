@@ -37,8 +37,15 @@ interface MatchDayRow {
 /** The bots counted: the owner's living ones. */
 const OWNED = 'b.owner_id = ?1 AND b.deleted_at IS NULL'
 
-/** User `userId`'s numbers. */
-export async function readUserStats(db: D1Database, userId: string): Promise<UserStats> {
+/**
+ * User `userId`'s numbers. With `publicOnly`, for anyone but the user, `lastAt` is its day alone: a
+ * hill's match list gives the time each match finished, so the exact one would pick out theirs.
+ */
+export async function readUserStats(
+  db: D1Database,
+  userId: string,
+  publicOnly = false,
+): Promise<UserStats> {
   const [botDays, versionDays, versions, totals, matchDays] = await db.batch<
     Record<string, unknown>
   >([
@@ -125,7 +132,7 @@ export async function readUserStats(db: D1Database, userId: string): Promise<Use
     bots: botCount,
     versions: versionCount,
     ...out,
-    lastAt,
+    lastAt: publicOnly && lastAt !== null ? `${lastAt.slice(0, 10)}T00:00:00.000Z` : lastAt,
     days: [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
   }
 }

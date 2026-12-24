@@ -67,6 +67,14 @@ describe('readUserStats', () => {
     expect(stats).toMatchObject({ bots: 2, versions: 2, matches: 5, wins: 2, ties: 1, losses: 2 })
   })
 
+  it('gives anyone but the owner the day they were last active, not the time', async () => {
+    const own = await readUserStats(env.DB, 'us-dre')
+    const { lastAt, ...rest } = await readUserStats(env.DB, 'us-dre', true)
+    expect(own.lastAt).not.toBeNull()
+    expect(lastAt).toBe(`${own.lastAt?.slice(0, 10)}T00:00:00.000Z`)
+    expect(own).toMatchObject(rest)
+  })
+
   it('counts no deleted bot', async () => {
     await env.DB.prepare("UPDATE bots SET deleted_at = ? WHERE id = 'us-priv'").bind(T).run()
     try {

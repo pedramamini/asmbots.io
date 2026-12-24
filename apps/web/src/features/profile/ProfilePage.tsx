@@ -28,7 +28,7 @@ import { Placeholder } from '../../app/Placeholder'
 import { ShowMore, useShowMore } from '../../app/ShowMore'
 import { preconnectAvatars } from '../account/avatars'
 import { ProfileBadges } from '../badges/ProfileBadges'
-import { ago, BotLink, CELL_LINK, count, day, plural } from '../hills/links'
+import { BotLink, CELL_LINK, count, day, longAgo, plural } from '../hills/links'
 import {
   inWeight,
   WEIGHT_FILTERS,
@@ -191,7 +191,8 @@ function Hero({ data }: Part) {
               here <span className="text-bright">{uptime(user.createdAt, now)}</span>
               {stats.lastAt !== null && (
                 <>
-                  {' · '}last active <span className="text-bright">{ago(stats.lastAt, now)}</span>
+                  {' · '}last active{' '}
+                  <span className="text-bright">{longAgo(stats.lastAt, now)}</span>
                 </>
               )}
               {' · '}active{' '}

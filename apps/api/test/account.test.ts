@@ -279,7 +279,11 @@ describe('GET /api/users/:handle championships', () => {
     // The numbers count the private Spin for every reader; the list shows it to its owner only.
     const { stats, bots } = parse(UserDetail, await bodyOf(send(jar, '/api/users/champ')), 'p')
     const shown = parse(UserDetail, await bodyOf(send(new Jar(), '/api/users/champ')), 'p')
-    expect(shown.stats).toEqual(stats)
+    // All but the time they were last active: a stranger gets its day alone.
+    expect(shown.stats).toEqual({
+      ...stats,
+      lastAt: `${stats.lastAt?.slice(0, 10)}T00:00:00.000Z`,
+    })
     expect([bots.length, shown.bots.length]).toEqual([1, 0])
     expect(stats).toMatchObject({
       bots: 1,
