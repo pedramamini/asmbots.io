@@ -139,10 +139,12 @@ function Hero({ data }: Part) {
   const days = userDays(stats.days, joined, today(), LEAST_DAYS)
   const botLine = runningTotal(days.map((d) => d.bots))
   const bytes = bots.reduce((n, b) => n + (b.size ?? 0), 0)
-  const best = hills.reduce<HillBest | null>(
-    (top, h) => (top === null || h.entry.rank < top.entry.rank ? h : top),
-    null,
-  )
+  const best = hills
+    .filter(isPlaced)
+    .reduce<Placed | null>(
+      (top, h) => (top === null || h.entry.rank < top.entry.rank ? h : top),
+      null,
+    )
   const activeDays = stats.days.filter(
     (d) => d.day >= joined && (d.versions > 0 || d.matches > 0),
   ).length
@@ -265,7 +267,13 @@ function Hero({ data }: Part) {
             className={tile}
             label="best rank"
             value={best === null ? '–' : `#${best.entry.rank}`}
-            note={best === null ? 'on no hill yet' : `of ${best.entrants} on ${best.hill.name}`}
+            note={
+              best !== null
+                ? `of ${best.entrants} on ${best.hill.name}`
+                : hills.length === 0
+                  ? 'on no hill yet'
+                  : `private on ${plural(hills.length, 'hill')}`
+            }
           />
         </div>
       </div>
@@ -277,7 +285,8 @@ function Hero({ data }: Part) {
 function Record({ data }: Part) {
   const { stats, hills, championships } = data
   const won = championships.filter((r) => r.champion).length
-  const standing = hills.length === 0 ? null : Math.max(...hills.map(standingOf))
+  const placed = hills.filter(isPlaced)
+  const standing = placed.length === 0 ? null : Math.max(...placed.map(standingOf))
   return (
     <Panel
       className="col-span-12 xl:col-span-7"
@@ -302,7 +311,13 @@ function Record({ data }: Part) {
             label="hill standing"
             value={standing}
             reading={pct(standing)}
-            note={hills.length === 0 ? 'on no hill' : `best of ${plural(hills.length, 'hill')}`}
+            note={
+              placed.length > 0
+                ? `best of ${plural(placed.length, 'hill')}`
+                : hills.length === 0
+                  ? 'on no hill'
+                  : 'private'
+            }
           />
           <Gauge
             label="championships"
@@ -321,8 +336,12 @@ function Record({ data }: Part) {
   )
 }
 
+/** A place on a hill that the reader may see: theirs, a public bot's, or a king's. */
+type Placed = HillBest & { entry: NonNullable<HillBest['entry']> }
+const isPlaced = (h: HillBest): h is Placed => h.entry !== null
+
 /** How far up a hill's field a rank is: 1 the king, 0 the last place. */
-function standingOf(h: HillBest): number {
+function standingOf(h: Placed): number {
   return h.entrants <= 1 ? 1 : (h.entrants - h.entry.rank) / (h.entrants - 1)
 }
 
@@ -393,7 +412,10 @@ const HILL_GRID =
   'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
 const CUP_GRID = 'grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
 
-/** Their best place on each hill as a tile: the rank, where it sits in the field, the bot. */
+/**
+ * Their best place on each hill as a tile: the rank, where it sits in the field, the bot; or that
+ * a private bot of theirs is there, and no more.
+ */
 function Hills({ data }: Part) {
   const link = useLinkAction()
   return (
@@ -403,27 +425,33 @@ function Hills({ data }: Part) {
       ) : (
         <div className={HILL_GRID}>
           {data.hills.map((h) => (
-            <Tile key={h.hill.slug} accent={h.entry.rank === 1}>
+            <Tile key={h.hill.slug} accent={h.entry?.rank === 1}>
               <div className="flex items-baseline justify-between gap-2">
                 <Link to="/hills/$slug" params={{ slug: h.hill.slug }} className={CELL_LINK}>
                   {h.hill.name}
                 </Link>
-                {h.entry.rank === 1 && <Chip variant="accent">king</Chip>}
+                {h.entry?.rank === 1 && <Chip variant="accent">king</Chip>}
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-bright text-stat tabular-nums">#{h.entry.rank}</span>
-                <span className="text-data text-muted">of {count(h.entrants)}</span>
-                <span className="ml-auto text-data text-muted tabular-nums">
-                  {count(Math.round(h.entry.rating))} rating
-                </span>
-              </div>
-              <RankStrip rank={h.entry.rank} entrants={h.entrants} />
-              <div className="flex items-baseline justify-between gap-2 text-data text-muted">
-                {h.bot === null ? <span>a private bot</span> : <BotLink bot={h.bot} />}
-                <span className="tabular-nums">
-                  {h.entry.wins}/{h.entry.ties}/{h.entry.losses}
-                </span>
-              </div>
+              {h.entry === null ? (
+                <p className="text-data text-muted">a private bot, one of {count(h.entrants)}.</p>
+              ) : (
+                <>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-bright text-stat tabular-nums">#{h.entry.rank}</span>
+                    <span className="text-data text-muted">of {count(h.entrants)}</span>
+                    <span className="ml-auto text-data text-muted tabular-nums">
+                      {count(Math.round(h.entry.rating))} rating
+                    </span>
+                  </div>
+                  <RankStrip rank={h.entry.rank} entrants={h.entrants} />
+                  <div className="flex items-baseline justify-between gap-2 text-data text-muted">
+                    {h.bot !== null && <BotLink bot={h.bot} />}
+                    <span className="tabular-nums">
+                      {h.entry.wins}/{h.entry.ties}/{h.entry.losses}
+                    </span>
+                  </div>
+                </>
+              )}
             </Tile>
           ))}
         </div>

@@ -11,12 +11,13 @@ import { Id, Slug, Timestamp, whole } from './schema'
 const { botVersionId: _, ...PLACE } = HillEntry.shape
 
 /**
- * A user's best place on a hill: their highest-ranked bot version there. `bot` is null to anyone
- * but the user when it is not public and not the king: the hill names no player (PRODUCT_SPEC §5).
+ * A user's best place on a hill: their highest-ranked bot version there, and to anyone but the user
+ * their highest that is public or the king. With neither, `entry` and `bot` are both null: they are
+ * on the hill, which names no player (PRODUCT_SPEC §5), and a rank or a score would pick them out.
  */
 export const HillBest = z.object({
   hill: z.object({ slug: Slug, name: z.string() }),
-  entry: z.object(PLACE),
+  entry: z.nullable(z.object(PLACE)),
   bot: z.nullable(BotLabel),
   /** The hill's entries now: the rank is out of these. */
   entrants: whole('entrants', 1, Number.MAX_SAFE_INTEGER),

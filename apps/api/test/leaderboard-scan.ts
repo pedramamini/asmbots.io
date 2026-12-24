@@ -261,7 +261,9 @@ export async function readLeaderboardScan(db: D1Database, now: Date): Promise<Le
     const t = ownerOf(e.bot_version_id)
     if (t === undefined) continue
     t.entries++
-    t.bestRank = least(t.bestRank, e.rank)
+    // A rank would pick a private bot off its anonymous hill; a king's holder is named there.
+    if (e.rank === 1 || version.get(e.bot_version_id)?.visibility === 'public')
+      t.bestRank = least(t.bestRank, e.rank)
     if (e.rank === 1) {
       t.kings++
       t.reign = most(t.reign, e.reign ?? 0)

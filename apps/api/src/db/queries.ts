@@ -856,8 +856,9 @@ export async function listBotPlacements(db: D1Database, botId: string): Promise<
 
 /**
  * A user's best place on each hill they are on, in hill order. With `publicOnly`, for anyone but
- * the user, a bot that is not public is null: the hill names no player, so their profile must not
- * say which of its bots is theirs. A king keeps its name, since a crown names its holder.
+ * the user, their best of the bots that are public or the king (a crown names its holder), and null
+ * for a hill with neither: it names no player, so their profile must not say which of its bots is
+ * theirs, by name or by a rank or score to look up there.
  */
 export async function listUserHillBests(
   db: D1Database,
@@ -884,12 +885,13 @@ export async function listUserHillBests(
     >()
   const best = new Map<string, HillBest>()
   for (const row of results) {
-    if (best.has(row.hill_id)) continue
+    if ((best.get(row.hill_id)?.entry ?? null) !== null) continue
+    const hidden = publicOnly && row.visibility !== 'public' && row.rank > 1
     const { botVersionId: _, ...entry } = toHillEntry(row)
     best.set(row.hill_id, {
       hill: { slug: row.hill_slug, name: row.hill_name },
-      entry,
-      bot: publicOnly && row.visibility !== 'public' && row.rank > 1 ? null : toBotLabel(row),
+      entry: hidden ? null : entry,
+      bot: hidden ? null : toBotLabel(row),
       entrants: row.entrants,
     })
   }

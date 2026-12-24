@@ -398,7 +398,7 @@ describe('GET /api/users/:handle', () => {
     expect(pedram.hills).toEqual([])
     expect(pedram.championships).toEqual([])
     const system = await read<UserDetail>('/api/users/system', UserDetail)
-    expect(system.hills.map((h) => [h.hill.slug, h.entry.rank])).toEqual([
+    expect(system.hills.map((h) => [h.hill.slug, h.entry?.rank])).toEqual([
       ['main', 1],
       ['melee', 1],
       ['open-weight', 1],

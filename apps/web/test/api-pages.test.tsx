@@ -660,7 +660,7 @@ describe('/u/$handle', () => {
     const hidden = {
       ...SYSTEM,
       bots: [],
-      hills: SYSTEM.hills.map((h) => ({ ...h, bot: null })),
+      hills: SYSTEM.hills.map((h) => ({ ...h, entry: null, bot: null })),
       stats: { ...SYSTEM.stats, bots: 33, versions: 2993 },
     }
     server.use(answer('/users/hidden', hidden))
@@ -672,7 +672,10 @@ describe('/u/$handle', () => {
     expect(region('profile').textContent).toContain('versions2,99390.7 a bot')
     expect(region('bots over time').textContent).toContain('33 bots · 2993 versions')
     expect(region('bots').textContent).toContain('0 public of 33 bots')
-    expect(region('hills').textContent).toContain('a private bot')
+    expect(region('hills').textContent).toContain('a private bot, one of 3.')
+    expect(region('hills').textContent).not.toMatch(/#|rating/)
+    expect(region('profile').textContent).toContain('best rank–private on 1 hill')
+    expect(region('record').textContent).toContain('hill standingprivate')
     expect(within(region('hills')).getAllByRole('link')).toHaveLength(1)
   })
 

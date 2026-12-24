@@ -108,7 +108,7 @@ export const STATS_TTL_SECONDS = 300
  * bots of every visibility (how many, versions), the biggest and smallest of their public ones by
  * latest size, every server match
  * of any of their bots (W/T/L, kills, rounds survived, cycles lived), their hills now (entries,
- * kings, best rank), their hill challenges, the championships they entered and won, and their
+ * kings, the best rank of a public bot or a king), their hill challenges, the championships they entered and won, and their
  * badges.
  */
 export const LeaderRow = z.object({

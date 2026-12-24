@@ -248,7 +248,7 @@ describe('GET /api/leaderboard', () => {
       expect(text).not.toContain(word)
   })
 
-  it('names a private bot under the crown on no profile but its owner’s', async () => {
+  it('names and ranks a private bot under the crown on no profile but its owner’s', async () => {
     const bobs = async () => {
       const res = await send(new Jar(), '/api/users/bob')
       return parse(UserDetail, await res.json(), 'the user').hills
@@ -257,13 +257,55 @@ describe('GET /api/leaderboard', () => {
     await env.DB.prepare("UPDATE bots SET visibility = 'private' WHERE id = 'b-huge'").run()
     try {
       const [main] = await bobs()
-      expect(main).toMatchObject({ hill: { slug: 'main' }, entry: { rank: 2 }, bot: null })
-      expect(JSON.stringify(main)).not.toContain('huge')
-      expect((await listUserHillBests(env.DB, 'u2', false))[0]?.bot?.slug).toBe('huge')
+      // On the hill, and nothing to look up in its standings.
+      expect(main).toEqual({
+        hill: { slug: 'main', name: 'main' },
+        entry: null,
+        bot: null,
+        entrants: 2,
+      })
+      const [own] = await listUserHillBests(env.DB, 'u2', false)
+      expect(own).toMatchObject({ entry: { rank: 2 }, bot: { slug: 'huge' } })
+      const row = async (handle: string) =>
+        (await board()).users.find((u) => u.user.handle === handle)
+      await env.KV.delete(LEADERBOARD_KEY)
+      expect(await row('bob')).toMatchObject({ entries: 1, bestRank: null })
       // The crown names its holder.
-      expect((await listUserHillBests(env.DB, 'u1', true))[0]?.bot?.slug).toBe('tiny')
+      const [king] = await listUserHillBests(env.DB, 'u1', true)
+      expect(king).toMatchObject({ entry: { rank: 1 }, bot: { slug: 'tiny' } })
+      expect(await row('ada')).toMatchObject({ bestRank: 1 })
     } finally {
       await env.DB.prepare("UPDATE bots SET visibility = 'public' WHERE id = 'b-huge'").run()
+    }
+  })
+
+  it('gives a stranger the best public bot on a hill whose better one is private', async () => {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE bots SET visibility = 'private' WHERE id = 'b-huge'"),
+      env.DB.prepare(
+        `INSERT INTO bots (id, owner_id, slug, name, visibility)
+         VALUES ('b-open', 'u2', 'open', 'Open', 'public')`,
+      ),
+      env.DB.prepare(
+        `INSERT INTO bot_versions (id, bot_id, version, source, bytes_sha256, size, isa)
+         VALUES ('v-open', 'b-open', 1, '', ?1, 20, 'x16c-v1')`,
+      ).bind(SHA),
+      env.DB.prepare(
+        "INSERT INTO hill_entries (hill_id, bot_version_id, rank) VALUES ('h-main', 'v-open', 3)",
+      ),
+    ])
+    try {
+      const seen = await listUserHillBests(env.DB, 'u2', true)
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toMatchObject({ entry: { rank: 3 }, bot: { slug: 'open' }, entrants: 3 })
+      expect((await listUserHillBests(env.DB, 'u2', false))[0]?.entry?.rank).toBe(2)
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM hill_entries WHERE bot_version_id = 'v-open'"),
+        env.DB.prepare("DELETE FROM bot_versions WHERE id = 'v-open'"),
+        env.DB.prepare("DELETE FROM bots WHERE id = 'b-open'"),
+        env.DB.prepare("UPDATE bots SET visibility = 'public' WHERE id = 'b-huge'"),
+      ])
     }
   })
 

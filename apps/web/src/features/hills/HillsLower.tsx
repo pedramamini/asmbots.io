@@ -139,7 +139,7 @@ function bestColumn(best: ReadonlyMap<string, HillBest> | null): TableColumn<Hil
     cell: ({ hill }) => {
       if (best === null) return ''
       const place = best.get(hill.slug)
-      return place === undefined ? (
+      return !place?.entry ? (
         <span className="text-muted">–</span>
       ) : (
         <span>
@@ -147,7 +147,7 @@ function bestColumn(best: ReadonlyMap<string, HillBest> | null): TableColumn<Hil
         </span>
       )
     },
-    sortValue: ({ hill }) => best?.get(hill.slug)?.entry.rank ?? Number.POSITIVE_INFINITY,
+    sortValue: ({ hill }) => best?.get(hill.slug)?.entry?.rank ?? Number.POSITIVE_INFINITY,
   }
 }
 

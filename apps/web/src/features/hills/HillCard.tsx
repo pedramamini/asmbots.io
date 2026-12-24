@@ -212,7 +212,7 @@ export function HillCard({ summary, pulse, best, now }: HillCardProps) {
           </span>
         )}
         <span className="ml-auto shrink-0 text-muted">
-          {best !== undefined ? (
+          {best?.entry ? (
             <span className="text-accent-fg">you #{best.entry.rank}</span>
           ) : pulse?.lastAt ? (
             <time dateTime={pulse.lastAt}>{ago(pulse.lastAt, now)}</time>
