@@ -31,6 +31,7 @@ import {
   settleMelee,
 } from '@asmbots/tourney'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listSubmissionMatches } from '../src/db/queries'
 import { applySeed, buildSeed, SEED_MATCH_SEED, type SeedHill } from '../src/db/seed'
 import { runnerOf } from '../src/do/runner'
 import { seedSource } from '../src/runner/job'
@@ -710,6 +711,23 @@ describe('GET /api/hills/:slug/submissions/:id', () => {
     })
     expect((await send(new Jar(), '/api/hills/nowhere/history')).status).toBe(404)
     expect((await send(new Jar(), '/api/hills/other/history?limit=0')).status).toBe(400)
+  })
+
+  it('finds its matches by their ids, not by a read of every match of the hill', async () => {
+    let sql = ''
+    const db = {
+      prepare: (text: string) => {
+        sql = text
+        return env.DB.prepare(text)
+      },
+    } as D1Database
+    expect(await listSubmissionMatches(db, 'hill-tight', 'nope')).toEqual([])
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .bind('hill-tight', 'nope-', 'nope.')
+      .all<{ detail: string }>()
+    expect(results.map((row) => row.detail)).toContain(
+      'SEARCH matches USING INDEX sqlite_autoindex_matches_1 (id>? AND id<?)',
+    )
   })
 
   it('shows how far a cancelled job got', async () => {

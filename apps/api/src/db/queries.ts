@@ -664,25 +664,15 @@ export async function getLatestBotVersionRow(
 
 /**
  * How many finished matches a bot's versions have fought, a match once however many of its
- * versions were in it: the duels through their indexed version columns, the melees (no version
- * columns) through their participants.
+ * versions were in it. From `match_entrants`, which the triggers of 0017 keep with a row for each
+ * bot in each match: `matches` itself gave the same counts for 11 times the rows read and 4 times
+ * the time, on every read of a bot (prod 2026-12-25).
  */
 export async function countBotFights(db: D1Database, botId: string): Promise<number> {
   const row = await db
     .prepare(
-      `WITH mine AS (SELECT id FROM bot_versions WHERE bot_id = ?1)
-       SELECT COUNT(*) AS n FROM (
-         SELECT id FROM matches
-         WHERE a_version_id IN (SELECT id FROM mine) AND finished_at IS NOT NULL
-         UNION
-         SELECT id FROM matches
-         WHERE b_version_id IN (SELECT id FROM mine) AND finished_at IS NOT NULL
-         UNION
-         SELECT m.id FROM matches m WHERE m.a_version_id IS NULL AND m.finished_at IS NOT NULL
-           AND EXISTS (
-             SELECT 1 FROM json_each(m.participants_json) WHERE value IN (SELECT id FROM mine)
-           )
-       )`,
+      `SELECT COUNT(DISTINCT match_rowid) AS n FROM match_entrants
+       WHERE version_id IN (SELECT id FROM bot_versions WHERE bot_id = ?)`,
     )
     .bind(botId)
     .first<{ n: number }>()
@@ -787,7 +777,8 @@ export async function listBotLabels(
 
 /**
  * A bot's finished matches, any version's, on any hill or tournament: the newest `limit`, newest
- * first. Found as `countBotFights` counts them.
+ * first. The duels come through their indexed version columns, the melees (no version columns)
+ * through their participants.
  */
 export async function listBotMatches(
   db: D1Database,
@@ -1102,8 +1093,10 @@ export async function getHillSubmission(
 /**
  * The matches submission `submissionId` has played on hill `hillId`, in the order played. Its
  * `Runner` names them `<submission id>-<n>`, the ids from `<id>-` to just before `<id>.` (`.`
- * follows `-`), which the primary key's index finds. The route makes submission ids as UUIDs, all
- * one length, so no id is another's with a tail.
+ * follows `-`), which the primary key's index finds (`+hill_id` keeps SQLite off the hill index,
+ * which reads every match of the hill: prod 2026-12-24, 14k rows and 23 ms a poll, and D1
+ * overloaded). The route makes submission ids as UUIDs, all one length, so no id is another's
+ * with a tail.
  */
 export async function listSubmissionMatches(
   db: D1Database,
@@ -1112,7 +1105,7 @@ export async function listSubmissionMatches(
 ): Promise<Match[]> {
   const { results } = await db
     .prepare(
-      `SELECT * FROM matches WHERE id >= ?2 AND id < ?3 AND hill_id = ?1
+      `SELECT * FROM matches WHERE id >= ?2 AND id < ?3 AND +hill_id = ?1
        ORDER BY finished_at, rowid`,
     )
     .bind(hillId, `${submissionId}-`, `${submissionId}.`)

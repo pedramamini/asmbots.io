@@ -326,17 +326,17 @@ describe('GET /api/bots/:id', () => {
       ).bind('ef'.repeat(32)),
       env.DB.prepare(
         `INSERT INTO matches (id, a_version_id, b_version_id, participants_json, rounds, seed,
-           finished_at)
+           finished_at, result_json)
          VALUES ('m-self', 'roster-dwarf-v1', 'roster-dwarf-v2',
-                 '["roster-dwarf-v1","roster-dwarf-v2"]', 1, 1, ?1),
+                 '["roster-dwarf-v1","roster-dwarf-v2"]', 1, 1, ?1, ?2),
                 ('m-melee', NULL, NULL,
-                 '["roster-halt-v1","roster-dwarf-v2","roster-spin-v1"]', 1, 1, ?1),
-                ('m-orphan', NULL, 'roster-dwarf-v1', '["gone-v1","roster-dwarf-v1"]', 1, 1, ?1),
+                 '["roster-halt-v1","roster-dwarf-v2","roster-spin-v1"]', 1, 1, ?1, ?2),
+                ('m-orphan', NULL, 'roster-dwarf-v1', '["gone-v1","roster-dwarf-v1"]', 1, 1, ?1, ?2),
                 ('m-later', 'roster-dwarf-v2', 'roster-halt-v1',
-                 '["roster-dwarf-v2","roster-halt-v1"]', 1, 1, NULL),
+                 '["roster-dwarf-v2","roster-halt-v1"]', 1, 1, NULL, NULL),
                 ('m-later-b', 'roster-halt-v1', 'roster-dwarf-v2',
-                 '["roster-halt-v1","roster-dwarf-v2"]', 1, 1, NULL)`,
-      ).bind(NOW.toISOString()),
+                 '["roster-halt-v1","roster-dwarf-v2"]', 1, 1, NULL, NULL)`,
+      ).bind(NOW.toISOString(), JSON.stringify({ points: [3, 0], survivors: [0], rounds: [] })),
     ])
     try {
       expect((await read<BotDetail>('/api/bots/roster-dwarf', BotDetail)).fights).toBe(9)
