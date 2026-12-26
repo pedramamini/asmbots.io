@@ -1,11 +1,11 @@
 /**
  * `kvCached`: a fresh copy is served; a stale copy is served while it is read again once, after
  * the response (`waitUntil`), however many ask at once; a missing copy is read once in the request
- * for all of an isolate's callers.
+ * for all of an isolate's callers, and a read that never settles is not shared for ever.
  */
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
-import { kvCached, lockKey } from '../src/kv-cache'
+import { describe, expect, it, vi } from 'vitest'
+import { kvCached, lockKey, READ_LIFE_MS } from '../src/kv-cache'
 
 const TTL = 300
 
@@ -65,5 +65,41 @@ describe('kvCached', () => {
     const read = counted('new')
     expect(await kvCached(env.KV, 'kv-stale2', TTL, now, read.make)).toBe('new')
     expect(read.calls).toBe(1)
+  })
+
+  it('reads again when a read in flight never settles, its request gone', async () => {
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    try {
+      let began = () => {}
+      const begun = new Promise<void>((resolve) => {
+        began = resolve
+      })
+      void kvCached(env.KV, 'kv-dead', TTL, start, () => {
+        began()
+        return new Promise<string>(() => {})
+      })
+      await begun
+      clock.mockReturnValue(start + READ_LIFE_MS)
+      const read = counted('new')
+      expect(await kvCached(env.KV, 'kv-dead', TTL, start, read.make)).toBe('new')
+      expect(read.calls).toBe(1)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('tells every caller of a read that failed, and reads again for the next', async () => {
+    const now = Date.now()
+    const fail = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      throw new Error('no database')
+    }
+    const answers = await Promise.allSettled([
+      kvCached(env.KV, 'kv-fail', TTL, now, fail),
+      kvCached(env.KV, 'kv-fail', TTL, now, fail),
+    ])
+    expect(answers.map((answer) => answer.status)).toEqual(['rejected', 'rejected'])
+    expect(await kvCached(env.KV, 'kv-fail', TTL, now, counted('new').make)).toBe('new')
   })
 })
