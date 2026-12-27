@@ -96,9 +96,9 @@ export interface HexBandProps {
 
 /**
  * A core dump whose lit bytes spell a word (DESIGN_SYSTEM §10), the dim bytes around them a message
- * in ASCII. While it is on screen it is a split-flap board, its cells always turning over
- * (`flaps.ts`, on the DOM, past React, whose own cells never change); under reduced motion it
- * holds still. SVG text in the tokens, so it follows the theme; drawing, not content, so hidden
+ * in ASCII. While it is on screen it is a split-flap board that turns over from one message to the
+ * next and holds each still between (`flaps.ts`, on the DOM, past React, whose own cells never
+ * change); under reduced motion it never turns. SVG text in the tokens, so it follows the theme; drawing, not content, so hidden
  * from assistive tech.
  */
 export function HexBand({ word, cols = 64, base = 0x0400, className }: HexBandProps) {

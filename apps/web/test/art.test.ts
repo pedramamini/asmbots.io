@@ -4,7 +4,7 @@ import { arenaFloor, bracket, chart, disk, manual, summit, terminal } from '../s
 import { BOT_NAMES, BOTS } from '../src/art/bots'
 import { BRIGHT, ditherCells, LIT, OFF, ON, type Scene } from '../src/art/dither'
 import { EGGS } from '../src/art/eggs'
-import { reel, shuffled } from '../src/art/flaps'
+import { cellTurn, reel, shuffled, TURN_MS } from '../src/art/flaps'
 import { BIO, bandBytes, litCells } from '../src/art/HexBand'
 import { tracePoints } from '../src/art/ScopeTrace'
 import {
@@ -234,6 +234,16 @@ describe("the hex band's other messages", () => {
       'A2',
     ])
     expect(reel('00', 9)).toBe('77')
+  })
+
+  it('turn every cell inside the board’s turn, so all of them hold still after it', () => {
+    for (const random of [() => 0, () => 0.999999, Math.random]) {
+      const { start, flaps } = cellTurn(random)
+      expect(flaps).toBeGreaterThanOrEqual(6)
+      expect(flaps).toBeLessThanOrEqual(14)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(start + flaps * 80).toBeLessThanOrEqual(TURN_MS)
+    }
   })
 
   it('are dealt in a random order that loses none', () => {
