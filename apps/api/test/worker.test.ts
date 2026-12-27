@@ -1,4 +1,8 @@
-import { createScheduledController } from 'cloudflare:test'
+import {
+  createExecutionContext,
+  createScheduledController,
+  waitOnExecutionContext,
+} from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import handler from '../src/index'
@@ -91,6 +95,39 @@ describe('CORS', () => {
   it('keeps any other origin out', async () => {
     const res = await get('/api/health', { headers: { Origin: 'https://evil.example' } })
     expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull()
+  })
+})
+
+describe('a database that refuses for now', () => {
+  /** The worker's answer when each D1 query fails with `message`. */
+  async function refused(message: string, init?: RequestInit): Promise<Response> {
+    const fail = () => {
+      throw new Error(message)
+    }
+    const DB = { prepare: fail, batch: fail, withSession: fail } as unknown as D1Database
+    const ctx = createExecutionContext()
+    const request = new Request('https://asmbots.test/api/hills/melee/matches?bot=x', init)
+    const res = await handler.fetch(request as never, { ...env, DB } as never, ctx)
+    await waitOnExecutionContext(ctx)
+    return res
+  }
+
+  it.each([
+    'D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.',
+    'D1_ERROR: D1 DB exceeded its CPU time limit and was reset.',
+    'D1_ERROR: Currently processing a long-running export.',
+  ])('answers a read 503 with a Retry-After: %s', async (message) => {
+    const res = await refused(message)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBe('10')
+    expect(await res.json()).toMatchObject({ error: { code: 'unavailable' } })
+  })
+
+  it('answers any other database error 500', async () => {
+    const res = await refused('D1_ERROR: no such column: x: SQLITE_ERROR')
+    expect(res.status).toBe(500)
+    expect(res.headers.get('Retry-After')).toBeNull()
+    expect(await res.json()).toMatchObject({ error: { code: 'internal' } })
   })
 })
 

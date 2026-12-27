@@ -70,6 +70,14 @@ export function errorResponse(c: Context, code: ErrorCode, message: string): Res
   return c.json(apiError(code, message), ERROR_STATUS[code] as ContentfulStatusCode)
 }
 
+/**
+ * D1 refused the query for now: too much load in ten seconds, a reset, or the nightly export. The
+ * same read works a few seconds later, so it is a 503 to try again and not an internal error. A
+ * write stays a 500: a reset does not say if the write landed, so nothing should send it twice.
+ */
+const D1_BUSY = /D1_ERROR: .*(overloaded|was reset|long-running export)/
+const D1_BUSY_RETRY_S = 10
+
 /** Every thrown error becomes `{ error: { code, message } }`. */
 export const onError: ErrorHandler<AppEnv> = (err, c) => {
   if (err instanceof ProtocolError) return errorResponse(c, 'bad_request', err.message)
@@ -83,5 +91,9 @@ export const onError: ErrorHandler<AppEnv> = (err, c) => {
     path: c.req.path,
     error: err instanceof Error ? (err.stack ?? err.message) : String(err),
   })
+  if (c.req.method === 'GET' && D1_BUSY.test(String(err))) {
+    c.header('Retry-After', String(D1_BUSY_RETRY_S))
+    return errorResponse(c, 'unavailable', 'the database is busy: try again in a few seconds')
+  }
   return errorResponse(c, 'internal', `internal error (request ${requestId})`)
 }

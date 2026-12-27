@@ -33,6 +33,7 @@ Every error is `{ "error": { "code", "message" } }`, and the message says what w
 | 413 | `payload_too_large` | the body is too big |
 | 422 | `unprocessable` | the source does not assemble (the message has its first error), or the bot is too big for the hill |
 | 429 | `rate_limited` | too many requests: wait the seconds `Retry-After` says |
+| 503 | `unavailable` | a service the route needs is off, or the database is busy: when there is a `Retry-After`, wait the seconds it says and read again |
 
 The limits count per account when you are signed in: 60 writes a minute, 20 bot saves a minute, and 5 hill submissions an hour (a refused one does not count).
 
