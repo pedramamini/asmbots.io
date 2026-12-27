@@ -968,7 +968,10 @@ export async function getMatchRow(db: D1Database, id: string): Promise<MatchRow 
  * A hill's finished matches, newest first; with `botVersionId`, only the ones it played. On a
  * duel hill every match is a duel, so its two version columns find them by index (`+hill_id`
  * keeps SQLite off the hill index, which reads every match of the hill: prod 2026-12-21, 85% of
- * D1's rows read). A melee hill's matches name their bots only in `participants_json`.
+ * D1's rows read). A melee hill's matches name their bots only in `participants_json`, so
+ * `match_entrants` finds them (reading the JSON of each match of the hill took 6.4k rows and 4 ms
+ * for 10 matches, the second query of the prod overload of 2026-12-27); `rowid` keeps the hill
+ * index's order for matches that finished together.
  */
 export async function listHillMatches(
   db: D1Database,
@@ -997,9 +1000,10 @@ export async function listHillMatches(
             .bind(hillId, botVersionId, clampLimit(limit))
         : db
             .prepare(
-              `SELECT m.* FROM matches m WHERE m.hill_id = ? AND m.finished_at IS NOT NULL
-               AND EXISTS (SELECT 1 FROM json_each(m.participants_json) WHERE value = ?)
-               ORDER BY m.finished_at DESC LIMIT ?`,
+              `SELECT * FROM matches
+               WHERE rowid IN (SELECT match_rowid FROM match_entrants WHERE version_id = ?2)
+               AND +hill_id = ?1 AND finished_at IS NOT NULL
+               ORDER BY finished_at DESC, rowid DESC LIMIT ?3`,
             )
             .bind(hillId, botVersionId, clampLimit(limit))
   const { results } = await statement.all<MatchRow>()

@@ -248,6 +248,15 @@ describe('GET /api/hills/:slug/matches', () => {
     const spin = await read<MatchList>('/api/hills/main/matches?bot=roster-spin-v1', MatchList)
     expect(spin.matches).toHaveLength(2)
     expect(spin.matches.every((m) => m.match.participants.includes('roster-spin-v1'))).toBe(true)
+    const { matches: melee } = await read<MatchList>('/api/hills/melee/matches', MatchList)
+    const bot = melee[0]?.match.participants[0] ?? ''
+    const played = melee.filter((m) => m.match.participants.includes(bot))
+    expect(played.length).toBeGreaterThan(0)
+    const its = await read<MatchList>(`/api/hills/melee/matches?bot=${bot}`, MatchList)
+    expect(its.matches).toEqual(played)
+    expect(
+      (await read<MatchList>('/api/hills/melee/matches?bot=nobody', MatchList)).matches,
+    ).toEqual([])
     const one = await read<MatchList>('/api/hills/main/matches?limit=1', MatchList)
     expect(one.matches).toHaveLength(1)
     expect(await errorOf('/api/hills/main/matches?limit=0')).toEqual({
